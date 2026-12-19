@@ -1,0 +1,30 @@
+{
+  "name": "ailink",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/index.tsx",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "dependencies": {
+    "@kud/ink-markdown": "^0.3.3",
+    "chalk": "^6.0.1",
+    "ink": "^8.0.0",
+    "ink-markdown": "^1.0.4",
+    "ollama": "^0.5.16",
+    "react": "^19.3.1",
+    "string-width": "^8.3.0"
+  }
+}
