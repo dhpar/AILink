@@ -12,32 +12,28 @@ import {
   type CursorPosition,
   type DOMElement,
 } from 'ink';
-import chalk from 'chalk';
-import Markdown from 'ink-markdown';
 import stringWidth from 'string-width';
-import Reader from './Reader.js';
-import withSpinner from './assets/spinner.js';
+import UserInput from './components/UserInput.js';
+import ModelOutput from './components/ModelOutput.js';
 
 const MODEL = 'gemma4:e2b-it-qat';
 
 function Chat() {
   const { exit } = useApp();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const boxRef = useRef(null);
+  const [inputOrigin, setInputOrigin] = useState<CursorPosition>();
+  const [input, setInput] = useState('');
   const inputRef = useRef<DOMElement | null>(null);
-  const [dimensions, setDimensions] = useState({width: 20, height: 10});
-  const [inputOrigin, setInputOrigin] = useState<Pick<CursorPosition, 'x' | 'y'>>();
-  const { columns } = useWindowSize();
   const { setCursorPosition } = useCursor();
-
-  const availableInputWidth = Math.max(1, columns - 1 - (inputOrigin?.x ?? 0));
+  const { columns, rows } = useWindowSize();
   const inputWidth = stringWidth(input);
+  const availableInputWidth = Math.max(1, columns - 1 - (inputOrigin?.x ?? 0));
   const wrappedRows = inputWidth === 0
-    ? 0
-    : Math.floor((inputWidth - 1) / availableInputWidth);
+      ? 0
+      : Math.floor((inputWidth - 1) / availableInputWidth);
+
   const inputCursorPosition = !isLoading && inputOrigin
     ? {
         x: inputOrigin.x + inputWidth - wrappedRows * availableInputWidth,
@@ -47,22 +43,14 @@ function Chat() {
   setCursorPosition(inputCursorPosition);
 
   useEffect(() => {
-  if (boxRef.current) {
-    // Measure after Ink finishes calculating the Yoga layout
-    const {width, height} = measureElement(boxRef.current);
-    setDimensions({width, height});
-  }
-}, []);
-
-  useEffect(() => {
     if (isLoading || !inputRef.current) {
-      setInputOrigin(undefined);
-      return;
+        setInputOrigin(undefined);
+        return;
     }
 
     const { x, y } = measureElement(inputRef.current);
     setInputOrigin({ x, y });
-  }, [columns, dimensions, isLoading, messages]);
+  }, [columns, isLoading, input]);
 
   useInput((characters, key) => {
     if (key.ctrl && characters === 'c') {
@@ -104,26 +92,35 @@ function Chat() {
       ...messages,
       { role: 'user', content: prompt },
     ];
-    setMessages(nextMessages);
+    // Add an empty assistant message up front so streamed chunks can fill it in.
+    setMessages([...nextMessages, { role: 'assistant', content: '' }]);
 
     try {
-      const response = await withSpinner(ollama.chat({
+      const stream = await ollama.chat({
         model: MODEL,
         messages: nextMessages,
-      }), 'Loading');
-      const content = response.message.content;
+        stream: true,
+        think: true,
+      });
 
-      setMessages(
-        (current) => [
-          ...current,
+      let content = '';
+      for await (const part of stream) {
+        content += part.message?.content ?? '';
+        setMessages([
+          ...nextMessages,
           { role: 'assistant', content },
-        ]
-      );
+        ]);
+      }
     } catch (caughtError) {
-      const message = caughtError instanceof Error? 
-        caughtError.message
+      const message = caughtError instanceof Error
+        ? caughtError.message
         : 'Unknown error';
       setError(message);
+      // Replace the placeholder assistant message with the error.
+      setMessages([
+        ...nextMessages,
+        { role: 'assistant', content: `Error: ${message}` },
+      ]);
     } finally {
       setIsLoading(false);
     }
@@ -131,66 +128,46 @@ function Chat() {
 
   return (
     <Box flexDirection="column" padding={1}>
-      <Text color="cyan">{`AILink`}</Text>
-      <Text>{`Press :q or Ctrl+C to exit.`}</Text>
-
-      {messages.map((message, index) => {
-        if(message.role === 'user') {
-          return (
-          <Box key={index} marginTop={1}>
-            <Text bold color='green'>
-              You
-            </Text>
-            <Text>
-              {`\n\n${message.content}`}
-            </Text>
-          </Box>
-          )  
-        }
-
-        return (
-          <Box key={index} marginTop={1} ref={boxRef}>
-            <Text bold color='yellow'>
-              Assistant
-            </Text>
-            <Text>{`\n\n`}</Text>
-            <Reader
-              source={message.content}
-              height={dimensions.height}
-              width={dimensions.width}
-            />
-          </Box>
-        )
-      })}
-
-      {/* {isLoading && (
-        <Box marginTop={1} alignItems="flex-end">
-          <Text color="cyan">Loading...</Text>
+      <Box 
+        borderColor={'blueBright'} 
+        borderStyle='double' 
+        flexDirection='column' 
+        marginBottom={2} 
+        padding={1}
+      >
+        <Text color="cyan" >AILink</Text>
+        <Box 
+          flexDirection='row' 
+          justifyContent='space-between'
+        >
+          <Text>Exit</Text>
+          <Text>On terminal `:q` or press (Ctrl+C)</Text>
         </Box>
-      )}
+      </Box>
+
+      {messages.map((message, index) => (
+        message.role === 'user' ? (
+          <UserInput key={index} input={message.content} isActive={index === messages.length - 1}/>
+        ) : (
+          <ModelOutput 
+            index={index} 
+            isLoading={isLoading} 
+            isLastMessage={index === messages.length - 1} 
+            response={ message.content } 
+            rows={rows} 
+          />
+        )
+      ))}
 
       {error && (
-        <Box marginTop={1} alignItems="flex-end">
-          <Text color="red">Error</Text>
-          <Text>{error}</Text>
+        <Box marginTop={1}>
+          <Text color="red">{error}</Text>
         </Box>
       )}
- */}
-      {!isLoading && (
-        <Box marginTop={1} flexDirection="column">
-          <Text color="green" bold>You =</Text>
-          <Box
-            ref={inputRef}
-            marginTop={1}
-            minHeight={1}
-            alignSelf="flex-start"
-          >
-            <Text>{input}</Text>
-          </Box>
-        </Box>
-      )}
+
+      {!isLoading && <UserInput input={input} />}
     </Box>
   );
 }
 
-render(<Chat />);
+render(<Chat />, {alternateScreen: true,});

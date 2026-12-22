@@ -7,10 +7,12 @@ import {
 import { useState, useMemo } from "react"
 
 interface IReader {
-    source:string, width: number, height: number
+    source: string;
+    width: number;
+    maxHeight: number;
 }
 
-function Reader ({ source, width, height }:IReader) {
+function Reader ({ source, width, maxHeight }: IReader) {
   const [offset, setOffset] = useState(0)
 
   // Laying out once and passing `layout` skips the parse on every scroll frame.
@@ -23,6 +25,7 @@ function Reader ({ source, width, height }:IReader) {
       ),
     [source, width],
   )
+  const height = Math.max(1, Math.min(layout.totalLines, maxHeight))
 
   useMarkdownScroll({
     totalLines: layout.totalLines,
