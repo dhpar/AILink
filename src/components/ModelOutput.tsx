@@ -1,24 +1,30 @@
 import { Box, Text, useWindowSize } from "ink";
 import Reader from "./Reader.js";
 import { useEffect, useState } from "react";
+import Side from "./Pannels/Side.js";
+import { Message } from "ollama";
 interface IModelOutput {
-    index: number, 
-    isLoading: Boolean, 
-    isLastMessage: Boolean, 
-    response: string,
-    rows: number
+    message: Message;
+    isLoading?: Boolean;
+    isLastMessage?: Boolean; 
+    response?: string;
+    rows: number;
+    error?: string;
 }
 
 export default function ModelOutput({
-    index = 0, 
+    message,
     isLoading = false, 
-    isLastMessage = true, 
-    response = '',
-    rows = 2
+    isLastMessage = true,
+    rows = 2,
+    error
 }: IModelOutput) {
+    const { columns } = useWindowSize();
     const readerMaxHeight = Math.max(1, rows - 10);
+    const readerWidth = Math.max(1, Math.min(85, Math.floor(columns * 0.75) - 8));
     const ellipsisFrames = ['.', '..', '...'];
     const [currentFrame, setCurrentFrame] = useState('');
+    
     useEffect(() => {
         if (!isLoading || !isLastMessage) {
             setCurrentFrame('');
@@ -27,44 +33,50 @@ export default function ModelOutput({
 
         let frame = 0;
         setCurrentFrame(ellipsisFrames[frame]);
+
         const interval = setInterval(() => {
             frame = (frame + 1) % ellipsisFrames.length;
             setCurrentFrame(ellipsisFrames[frame]);
         }, 400);
-
+        
         return () => clearInterval(interval);
     }, [isLoading, isLastMessage]);
-
+    
     return (
-        <Box 
-            key={index} 
-            flexDirection="column"
-            alignItems="center"
-            borderStyle= "single"
-            borderLeft = {true}
-            borderTop = {true}
-            borderRight = {true}
-            borderBottom = {true}
-            borderColor={'yellow'}
-            paddingX={2}
-            paddingY={1}
-            marginBottom={2} 
-        >
-        
-            <Box paddingBottom={1} width={85}>
-                <Text bold color='yellow' dimColor>
-                    Assistant
-                </Text>
+        <Box flexDirection="row">
+            <Box 
+                flexDirection="column"
+                alignItems="center"
+                borderStyle= "single"
+                borderLeft = {true}
+                borderTop = {true}
+                borderRight = {true}
+                borderBottom = {true}
+                borderColor={error? 'red' : 'yellow'}
+                paddingX={2}
+                paddingY={1}
+                marginBottom={2}
+                width={'100%'} 
+            >
+            
+                <Box paddingBottom={1}>
+                    <Text bold color='yellow' dimColor>
+                        Assistant
+                    </Text>
+                </Box>
+            
+                <Reader
+                    source={
+                        error? error:
+                        (isLoading && isLastMessage ? `Loading${currentFrame}` : message.content)
+                    }
+                    maxHeight={readerMaxHeight}
+                    width={readerWidth}
+                />
             </Box>
-            <Reader
-                source={
-                    response || 
-                    (isLoading && isLastMessage ? `Loading${currentFrame}` : '')
-                }
-                maxHeight={readerMaxHeight}
-                width={85}
-                
-            />
+            <Box flexDirection="column">
+                <Side message={message} />
+            </Box>
         </Box>
     )
 }

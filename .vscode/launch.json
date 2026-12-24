@@ -1,21 +1,22 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
-    "version": "0.2.0",
-    "configurations": [
-        {
-            "type": "node",
-            "cwd": "${workspaceFolder}\\npm run dev",
-            "request": "launch",
-            "name": "Launch Program",
-            "skipFiles": [
-                "<node_internals>/**"
-            ],
-            "program": "${workspaceFolder}\\src\\index.ts",
-            "outFiles": [
-                "${workspaceFolder}/dist/**/*.js"
-            ]
-        }
-    ]
+  "version": "0.2.0",
+  "configurations": [
+    {
+        "name": "TUI",
+        "type": "node",
+        
+        "request": "launch",
+        "program": "${workspaceFolder}/src/index.tsx",
+        "console": "integratedTerminal",
+        "preLaunchTask": "TUI"
+    },
+    {
+        "name": "TUI and Ollama Terminals",
+        "type": "node",
+        "request": "launch",
+        "program": "${workspaceFolder}/src/index.tsx",
+        "console": "integratedTerminal",
+        "preLaunchTask": "Launch All Terminals"
+    }
+  ]
 }

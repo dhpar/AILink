@@ -3,10 +3,15 @@ import { useState } from "react";
 
 interface IUserInput {
   input: string;
+  isLoading?: boolean;
   isActive?: Boolean;
 }
 
-export default function UserInput({ input = "", isActive = true }: IUserInput) {
+export default function UserInput({ 
+  input = "", 
+  isLoading = false, 
+  isActive = true 
+}: IUserInput) {
   const [value, setValue] = useState(input);
   const [cursor, setCursor] = useState(0);
   const before = value.slice(0, cursor);
@@ -14,6 +19,7 @@ export default function UserInput({ input = "", isActive = true }: IUserInput) {
   const after = value.slice(cursor + 1);
 
   useInput((input, key) => {
+    
     if (key.leftArrow) {
       setCursor((prev) => Math.max(0, prev - 1));
     } else if (key.rightArrow) {
@@ -32,31 +38,32 @@ export default function UserInput({ input = "", isActive = true }: IUserInput) {
   return (
     <Box
       flexDirection="column"
-            alignItems="center"
-            borderStyle= "single"
-            borderLeft = {true}
-            borderTop = {true}
-            borderRight = {true}
-            borderBottom = {true}
+      alignItems="center"
+      borderStyle= "single"
+      borderLeft = {true}
+      borderTop = {true}
+      borderRight = {true}
+      borderBottom = {true}
       borderColor="green"
       padding={1}
       marginBottom={2}
+      width={'100%'}
     >
-      <Box paddingBottom={1} width={85}>
+      <Box paddingBottom={1}>
         <Text bold color="green" wrap="wrap" dimColor>
           You
         </Text>
       </Box>
 
-      <Box width={85}>
+      {<Box>
         <Text>
-          {before}
+          {isActive && before}
           <Text inverse>
-            {atCursor}
+            {isActive? atCursor: input}
           </Text>
-          {after}
+          {isActive && after}
         </Text>
-      </Box>
+      </Box>}
     </Box>
   );
 }
