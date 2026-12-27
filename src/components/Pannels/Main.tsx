@@ -1,40 +1,20 @@
-import { Box, Static, Text, useWindowSize } from "ink";
+import { Box, Text, useWindowSize } from "ink";
 import type { Message } from "ollama";
 import ContextBar from "../ContextBar.js";
 import ModelOutput from "../ModelOutput.js";
 import UserInput from "../UserInput.js";
 import { IModel } from '../../CustomHooks/useModel.js';
 
-export default function Main({ model }: { model: IModel }) {
+interface IMain {
+  model: IModel;
+  /** Leading messages already printed once into scrollback by <Static>. */
+  completedEnd?: number;
+}
+
+export default function Main({ model, completedEnd = 0 }: IMain) {
     const { input, isLoading, error, messages, lastThinking, usage, thinkMode, lastThink } = model;
     const { columns, rows } = useWindowSize();
-
-    // Completed turns are printed once via <Static>, so terminal scrollback
-    // shows a clean history instead of repeatedly redrawn input panels.
-    const completedEnd = isLoading ? Math.max(0, messages.length - 2) : messages.length;
-    const completed = messages.slice(0, completedEnd).map((message, index) => ({ message, index }));
-    const live = messages.slice(completedEnd).map((message, offset) => ({
-        message,
-        index: completedEnd + offset,
-    }));
-
-    const renderMessage = (message: Message, index: number, isLive: boolean) => {
-        const isLast = index === messages.length - 1;
-        if (message.role === 'user') {
-            return <UserInput input={message.content} isActive={false} />;
-        }
-        return (
-            <ModelOutput
-                message={message}
-                isLoading={isLive && isLoading}
-                isLastMessage={isLast}
-                thinking={isLast ? lastThinking : undefined}
-                rows={rows}
-                columns={columns}
-                isComplete={!isLive}
-            />
-        );
-    };
+    const live = messages.slice(completedEnd);
 
     return (
         <Box
@@ -42,19 +22,30 @@ export default function Main({ model }: { model: IModel }) {
             padding={1}
             width="75%"
         >
-            <Static items={completed}>
-                {({ message, index }) => (
-                    <Box key={`chat-${index}`} width="100%">
-                        {renderMessage(message, index, false)}
+            {live.map((message, offset) => {
+                const index = completedEnd + offset;
+                const isLast = index === messages.length - 1;
+                if (message.role === 'user') {
+                    return (
+                        <Box key={`live-${index}`} width="100%">
+                            <UserInput input={message.content} isActive={false} />
+                        </Box>
+                    );
+                }
+                return (
+                    <Box key={`live-${index}`} width="100%">
+                        <ModelOutput
+                            message={message}
+                            isLoading={isLoading && isLast}
+                            isLastMessage={isLast}
+                            thinking={isLast ? lastThinking : undefined}
+                            rows={rows}
+                            columns={columns}
+                            isComplete={!isLoading}
+                        />
                     </Box>
-                )}
-            </Static>
-
-            {live.map(({ message, index }) => (
-                <Box key={`live-${index}`} width="100%">
-                    {renderMessage(message, index, true)}
-                </Box>
-            ))}
+                );
+            })}
 
             {error && (
                 <Box borderStyle="single" borderColor="red" paddingX={1} marginBottom={1}>
@@ -70,7 +61,9 @@ export default function Main({ model }: { model: IModel }) {
                 />
             )}
 
-            {!isLoading && <UserInput input={input} isActive={true} />}
+            {!isLoading &&
+                <UserInput input={input} isActive={true} />
+            }
         </Box>
     );
 }

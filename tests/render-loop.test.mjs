@@ -75,12 +75,12 @@ test('renders the complete model response in an 80-column terminal', () => {
   assert.match(result.stdout, /The model response is visible\./);
 });
 
-test('completed history is printed once and assistant/thinking panels align', () => {
+test('header is full width, left-aligned, centered, and completed history is printed once', () => {
   const result = runInline(`
     import React from 'react';
     import { PassThrough } from 'node:stream';
     import { render } from 'ink';
-    import Main from './src/components/Pannels/Main.tsx';
+    import { ChatView } from './src/App.tsx';
 
     const stdout = new PassThrough();
     stdout.columns = 100;
@@ -98,26 +98,27 @@ test('completed history is printed once and assistant/thinking panels align', ()
       lastPromptTokens: 23, lastCompletionTokens: 120,
       projectedTokens: 1047, percentUsed: 3,
       droppedMessages: 0, truncatedMessages: 0,
+      charsPerToken: 3.5, calibrationSamples: 0,
     };
-    const base = { isLoading: false, error: null, input: '', lastThinking: '', usage };
+    const base = { isLoading: false, error: null, input: '', lastThinking: '', thinkMode: 'auto', usage };
     const turn = (q, a) => [
       { role: 'user', content: q },
       { role: 'assistant', content: a },
     ];
+    const props = (messages) => ({
+      model: { ...base, messages },
+      modelName: 'gemma4:e2b-it-qat',
+      numCtx: 4096,
+    });
 
-    const app = render(React.createElement(Main, {
-      model: { ...base, messages: turn('FIRST QUESTION', 'FIRST ANSWER') },
-    }), { stdin, stdout, stderr, interactive: true });
+    const app = render(React.createElement(ChatView, props(turn('FIRST QUESTION', 'FIRST ANSWER'))), {
+      stdin, stdout, stderr, interactive: true,
+    });
 
-    app.rerender(React.createElement(Main, {
-      model: {
-        ...base,
-        messages: [
-          ...turn('FIRST QUESTION', 'FIRST ANSWER'),
-          ...turn('SECOND QUESTION', 'SECOND ANSWER'),
-        ],
-      },
-    }));
+    app.rerender(React.createElement(ChatView, props([
+      ...turn('FIRST QUESTION', 'FIRST ANSWER'),
+      ...turn('SECOND QUESTION', 'SECOND ANSWER'),
+    ])));
 
     setTimeout(() => {
       app.cleanup();
@@ -135,9 +136,29 @@ test('completed history is printed once and assistant/thinking panels align', ()
   assert.equal((output.match(/SECOND QUESTION/g) ?? []).length, 1);
   assert.equal((output.match(/SECOND ANSWER/g) ?? []).length, 1);
 
-  const lines = output.split('\n');
-  const findPanelTop = (title) => lines.findIndex(
-    (line, i) => line.includes('┌') && line.includes('┐') && lines[i + 2]?.includes(title),
+  // Strip Ink's cursor-movement ANSI sequences before comparing visual columns.
+  const lines = output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n');
+  const doubleTops = lines.filter((line) => line.startsWith(' ╔') && line.endsWith('╗'));
+  assert.equal(doubleTops.length, 2, 'title bar and shortcut bar must each render once');
+  for (const top of doubleTops) {
+    assert.equal(top.indexOf('╔'), 1, 'header must share the main pane left inset');
+    assert.equal(top.indexOf('╗'), 98, 'title and shortcut bars must span the viewport minus one column of padding on each side');
+  }
+
+  const mainLeft = lines.find((line) => line.startsWith(' ┌'));
+  assert.ok(mainLeft, 'main pane must share the same one-column left inset');
+  assert.equal(lines.indexOf(doubleTops[0]), 0);
+  assert.equal(doubleTops[0].indexOf('╔'), mainLeft.indexOf('┌'), 'header must align on the left with the app');
+
+  const title = 'AILink · gemma4:e2b-it-qat · num_ctx 4096';
+  const titleLine = lines.find((line) => line.includes(title));
+  assert.ok(titleLine, 'title bar must show the model and context limit');
+  const leftPad = titleLine.indexOf(title) - titleLine.indexOf('║') - 1;
+  const rightPad = titleLine.lastIndexOf('║') - (titleLine.indexOf(title) + title.length);
+  assert.ok(Math.abs(leftPad - rightPad) <= 1, `title must be centered (${leftPad} left vs ${rightPad} right)`);
+
+  const findPanelTop = (label) => lines.findIndex(
+    (line, i) => line.includes('┌') && line.includes('┐') && lines[i + 2]?.includes(label),
   );
   const assistantTop = findPanelTop('Assistant');
   const thinkingTop = findPanelTop('Thinking');

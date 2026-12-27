@@ -146,6 +146,7 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 .
 ├── src/
 │   ├── index.tsx                 # App entry point / startup bootstrap
+│   ├── App.tsx                   # Boot switch + single <Static> header/history frame
 │   ├── config.ts                 # Environment-driven model and context config
 │   ├── core/
 │   │   ├── events.ts             # Typed event bus
@@ -162,11 +163,13 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   ├── components/
 │   │   ├── BootScreen.tsx        # Startup / cold-load status screen
 │   │   ├── ContextBar.tsx        # Visual context budget ("vitality") bar
+│   │   ├── Header.tsx            # Full-width centered title + shortcut bars
+│   │   ├── MessageRow.tsx        # Single completed turn in scrollback
 │   │   ├── ModelOutput.tsx       # Assistant response panel
 │   │   ├── Reader.tsx            # Markdown response reader/viewport
 │   │   ├── UserInput.tsx         # Presentational input box
 │   │   └── Pannels/
-│   │       ├── Main.tsx          # Chat history (<Static>) + live view
+│   │       ├── Main.tsx          # Live turn, error, context bar, input
 │   │       └── Side.tsx          # Thinking / tool-call side panel
 │   └── tools/
 │       └── getOSProcessTree.ts
