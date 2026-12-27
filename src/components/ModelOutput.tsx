@@ -43,38 +43,40 @@ export default function ModelOutput({
     }, [isLoading, isLastMessage]);
     
     return (
-        <Box flexDirection="row">
+        <Box 
+            flexDirection="row"
+            alignItems="center"
+            justifyContent="center"
+            borderStyle= "single"
+            borderLeft = {true}
+            borderTop = {true}
+            borderRight = {true}
+            borderBottom = {true}
+            borderColor={error? 'red' : 'yellow'}
+            paddingX={2}
+            paddingY={1}
+            marginBottom={2}
+        >
             <Box 
-                flexDirection="column"
-                alignItems="center"
-                borderStyle= "single"
-                borderLeft = {true}
-                borderTop = {true}
-                borderRight = {true}
-                borderBottom = {true}
-                borderColor={error? 'red' : 'yellow'}
-                paddingX={2}
-                paddingY={1}
-                marginBottom={2}
-                width={'100%'} 
-            >
-            
-                <Box paddingBottom={1}>
-                    <Text bold color='yellow' dimColor>
-                        Assistant
-                    </Text>
-                </Box>
-            
+                flexDirection='column'
+                width='65%'
+                justifyContent="flex-start"
+            >    
                 <Reader
                     source={
                         error? error:
-                        (isLoading && isLastMessage ? `Loading${currentFrame}` : message.content)
+                        (isLoading && isLastMessage ? `Loading${currentFrame}` : "# Assistant\n" + message.content)
                     }
                     maxHeight={readerMaxHeight}
                     width={readerWidth}
                 />
             </Box>
-            <Box flexDirection="column">
+            <Box 
+                flexDirection="column" 
+                width={'35%'}
+                paddingRight={1}
+                maxWidth={85}
+            >
                 <Side message={message} />
             </Box>
         </Box>

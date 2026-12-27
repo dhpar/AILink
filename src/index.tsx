@@ -8,6 +8,7 @@ import {
 import Main from './components/Pannels/Main.js';
 import Side from './components/Pannels/Side.js';
 import useModel from './CustomHooks/useModel.js';
+import { useState } from 'react';
 const MODEL = 'gemma4:e2b-it-qat';
 
 async function preLoadModel() {
@@ -21,19 +22,17 @@ async function preLoadModel() {
 }
 
 function Chat() {
- 
-
   const model = useModel();
+  const items = [{ 
+    title: 'AILink', 
+    shortcuts: 'Exit: On the terminal type `:q` or press (Ctrl+C)'
+  }];
+
   return (
-    <Box width='100%'>
-      <Static items={[0]}>
-        {() => (
-          <Box 
-            width='100%' 
-            flexDirection='row' 
-            key={'main'} 
-            justifyContent='space-between'
-          >
+    <Box flexDirection='column' width='100%'>
+      <Static items={items}>
+        {items => (
+          <Box key="static">
             <Box 
                 borderColor={'blueBright'} 
                 borderStyle='double' 
@@ -41,20 +40,18 @@ function Chat() {
                 marginBottom={2} 
                 padding={1}
                 width='100%'
+                key='title'
             >
-                <Text color="cyan">AILink</Text>
+                <Text color="cyan">{items.title}</Text>
             </Box>
-            <Box 
-                borderColor={'blueBright'} 
-                borderStyle='double'  
+            <Box  
                 marginBottom={2} 
                 padding={1}
-                flexDirection='row' 
                 justifyContent='space-between'
                 width='100%'
+                key='shortcuts'
             >
-                <Text>Exit</Text>
-                <Text>On terminal `:q` or press (Ctrl+C)</Text>
+                <Text>{items.shortcuts}</Text>
             </Box>
           </Box>
         )}
@@ -66,8 +63,4 @@ function Chat() {
   );
 }
 
-// render(<Chat />, {
-//   interactive: true,
-//   alternateScreen: true,
-// });
-render(<Chat></Chat>);
+render(<Chat/>);

@@ -61,8 +61,8 @@ export default function Main({model}:{model: IModel}){
                             key={`ModelOutput-${index}`} 
                             isLoading={isLoading} 
                             isLastMessage={index === messages.length - 1} 
-                            response={ message.content } 
-                            rows={rows} 
+                            rows={rows}
+                            message={message} 
                         />
                     }
                 </Box>

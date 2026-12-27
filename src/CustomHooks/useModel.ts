@@ -54,8 +54,7 @@ export default function useModel() {
         .catch((err) => {
             console.error("Failed to ensure Ollama is ready:", err);
             setError(err instanceof Error ? err.message : String(err));
-        }
-    );
+        });
     
     useInput((characters, key) => {
         if (key.ctrl && characters === 'c') {
@@ -103,7 +102,7 @@ export default function useModel() {
         ]);
 
         try {
-            ensureOllamaReady(MODEL);
+            await ensureOllamaReady(MODEL);
             const stream = await ollama.chat({
                 model: MODEL,
                 messages: nextMessages,

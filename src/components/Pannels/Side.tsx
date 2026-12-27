@@ -16,21 +16,15 @@ export default function Side({message}: ISide) {
     const readerWidth = Math.max(1, Math.min(85, Math.floor(columns * 0.75) - 8));
 	
 	return (
-		<Box 
-			borderStyle="single" 
-			borderColor="yellow"
-			marginTop={1} 
-			padding={1} 
-			width={"25%"}
-		>	
+		<Box>	
 			<Reader
                 source={
-                    message.thinking? message.thinking : ''
+                    message.thinking? "# Though process\n" + message.thinking : ''
                 }
                 maxHeight={readerMaxHeight}
                 width={readerWidth}
+				
             />
-			{/* <Text>{response.messages.map((message) => message.thinking)}</Text> */}
 			<Text>
 				{message.tool_calls?.map((tool_call) => `Calling tool: ${tool_call}`)}
 			</Text>

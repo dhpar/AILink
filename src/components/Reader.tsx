@@ -7,9 +7,9 @@ import {
 import { useState, useMemo } from "react"
 
 interface IReader {
-    source: string;
-    width: number;
-    maxHeight: number;
+  source: string;
+  width: number;
+  maxHeight: number;
 }
 
 function Reader ({ source, width, maxHeight }: IReader) {
@@ -25,21 +25,27 @@ function Reader ({ source, width, maxHeight }: IReader) {
       ),
     [source, width],
   )
-  const height = Math.max(1, Math.min(layout.totalLines, maxHeight))
+  const height = Math.max(
+    1, 
+    Math.min(
+      layout.totalLines, 
+      maxHeight
+    )
+  );
 
   useMarkdownScroll({
     totalLines: layout.totalLines,
     height,
     offset,
     onChange: setOffset,
-  })
+  });
 
   return (
     <MarkdownViewport
       layout={layout}
       width={width}
       height={height}
-      scrollOffset={offset}
+      scrollOffset={offset} 
     />
   )
 }

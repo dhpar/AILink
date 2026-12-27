@@ -38,7 +38,7 @@ export default function UserInput({
   return (
     <Box
       flexDirection="column"
-      alignItems="center"
+      // alignItems="center"
       borderStyle= "single"
       borderLeft = {true}
       borderTop = {true}
@@ -49,21 +49,21 @@ export default function UserInput({
       marginBottom={2}
       width={'100%'}
     >
-      <Box paddingBottom={1}>
-        <Text bold color="green" wrap="wrap" dimColor>
-          You
-        </Text>
-      </Box>
-
-      {<Box>
-        <Text>
-          {isActive && before}
-          <Text inverse>
-            {isActive? atCursor: input}
+        <Box 
+          paddingBottom={1} 
+          flexDirection="column"
+        >
+          <Text bold color="green" wrap="wrap" dimColor>
+            You
           </Text>
-          {isActive && after}
-        </Text>
-      </Box>}
+          <Text>
+            {isActive && before}
+            <Text inverse>
+              {isActive? atCursor: input}
+            </Text>
+            {isActive && after}
+          </Text> 
+      </Box>
     </Box>
   );
 }
