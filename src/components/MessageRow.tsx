@@ -8,6 +8,7 @@ interface IMessageRow {
   isLast?: boolean;
   isLoading?: boolean;
   lastThinking?: string;
+  isComplete?: boolean;
   rows: number;
   columns: number;
 }
@@ -17,6 +18,7 @@ export default function MessageRow({
   isLast = false,
   isLoading = false,
   lastThinking,
+  isComplete = !isLoading,
   rows,
   columns,
 }: IMessageRow) {
@@ -32,7 +34,7 @@ export default function MessageRow({
       thinking={isLast ? lastThinking : undefined}
       rows={rows}
       columns={columns}
-      isComplete={!isLoading}
+      isComplete={isComplete}
     />
   );
 }

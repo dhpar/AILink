@@ -121,7 +121,7 @@ history max (inputBudget) + reply max (num_predict) + framing margin = num_ctx (
 
 With the defaults: `2944 + 1024 + 128 = 4096`. The history cap is therefore smaller than `num_ctx` on purpose—the remaining space is reserved so the model always has room to reply without overflowing the window. "budget in / out" in the bar refers to those two reserved portions.
 
-The bar itself shows (with a matching color-coded legend printed below it in the TUI):
+The context panel sits in a persistent right-hand sidebar beside the chat. The bar itself shows (with a matching color-coded legend printed below it in the TUI):
 
 - `█` green — last turn's prompt tokens (`prompt_eval_count`, actual)
 - `▓` cyan — last turn's reply tokens (`eval_count`, including thinking)
@@ -146,7 +146,7 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 .
 ├── src/
 │   ├── index.tsx                 # App entry point / startup bootstrap
-│   ├── App.tsx                   # Boot switch + single <Static> header/history frame
+│   ├── App.tsx                   # Boot switch + full-width <Static> header
 │   ├── config.ts                 # Environment-driven model and context config
 │   ├── core/
 │   │   ├── events.ts             # Typed event bus
@@ -169,7 +169,7 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   │   ├── Reader.tsx            # Markdown response reader/viewport
 │   │   ├── UserInput.tsx         # Presentational input box
 │   │   └── Pannels/
-│   │       ├── Main.tsx          # Live turn, error, context bar, input
+│   │       ├── Main.tsx          # Chat column + right-hand context sidebar
 │   │       └── Side.tsx          # Thinking / tool-call side panel
 │   └── tools/
 │       └── getOSProcessTree.ts

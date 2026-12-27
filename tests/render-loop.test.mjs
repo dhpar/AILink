@@ -75,7 +75,7 @@ test('renders the complete model response in an 80-column terminal', () => {
   assert.match(result.stdout, /The model response is visible\./);
 });
 
-test('header is full width, left-aligned, centered, and completed history is printed once', () => {
+test('header is full width, left-aligned, centered, and context panel sits beside the chat', () => {
   const result = runInline(`
     import React from 'react';
     import { PassThrough } from 'node:stream';
@@ -131,13 +131,16 @@ test('header is full width, left-aligned, centered, and completed history is pri
   assert.equal(result.status, 0, result.stderr);
 
   const { output } = JSON.parse(result.stdout);
-  assert.equal((output.match(/FIRST QUESTION/g) ?? []).length, 1);
-  assert.equal((output.match(/FIRST ANSWER/g) ?? []).length, 1);
-  assert.equal((output.match(/SECOND QUESTION/g) ?? []).length, 1);
-  assert.equal((output.match(/SECOND ANSWER/g) ?? []).length, 1);
+  // Keep only the final redrawn frame after Ink's cursor-erase sequences.
+  const lastClear = output.lastIndexOf('\x1b[G');
+  const frame = lastClear === -1 ? output : output.slice(lastClear);
+  for (const label of ['FIRST QUESTION', 'FIRST ANSWER', 'SECOND QUESTION', 'SECOND ANSWER']) {
+    assert.equal((frame.match(new RegExp(label, 'g')) ?? []).length, 1, `${label} must appear once in the chat`);
+  }
 
   // Strip Ink's cursor-movement ANSI sequences before comparing visual columns.
   const lines = output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n');
+  const frameLines = frame.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n');
   const doubleTops = lines.filter((line) => line.startsWith(' ╔') && line.endsWith('╗'));
   assert.equal(doubleTops.length, 2, 'title bar and shortcut bar must each render once');
   for (const top of doubleTops) {
@@ -156,6 +159,19 @@ test('header is full width, left-aligned, centered, and completed history is pri
   const leftPad = titleLine.indexOf(title) - titleLine.indexOf('║') - 1;
   const rightPad = titleLine.lastIndexOf('║') - (titleLine.indexOf(title) + title.length);
   assert.ok(Math.abs(leftPad - rightPad) <= 1, `title must be centered (${leftPad} left vs ${rightPad} right)`);
+
+  const contextLine = frameLines.find((line) => line.includes('CONTEXT 3%'));
+  assert.ok(contextLine, 'context panel must stay visible beside the chat');
+  const chatTop = frameLines.find((line) => line.startsWith(' ┌'));
+  assert.ok(chatTop, 'chat column must render');
+  const sidebarLeft = contextLine.lastIndexOf('│', contextLine.indexOf('CONTEXT 3%'));
+  assert.ok(
+    sidebarLeft > chatTop.indexOf('┐'),
+    'context panel must be in a right-hand sidebar, not below the chat',
+  );
+  assert.match(frameLines.join('\n'), /hist 2944/);
+  assert.match(frameLines.join('\n'), /rep 1024/);
+  assert.match(frameLines.join('\n'), /frame 128 = 4096/);
 
   const findPanelTop = (label) => lines.findIndex(
     (line, i) => line.includes('┌') && line.includes('┐') && lines[i + 2]?.includes(label),

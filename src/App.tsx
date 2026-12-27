@@ -1,15 +1,9 @@
 import { Box, Static, useWindowSize } from 'ink';
-import type { Message } from 'ollama';
 import BootScreen from './components/BootScreen.js';
 import Header from './components/Header.js';
-import MessageRow from './components/MessageRow.js';
 import Main from './components/Pannels/Main.js';
 import useModel, { type IModel } from './CustomHooks/useModel.js';
 import { session } from './core/session.js';
-
-type StaticItem =
-  | { kind: 'header' }
-  | { kind: 'message'; message: Message; index: number };
 
 interface IChatView {
   model: IModel;
@@ -18,50 +12,27 @@ interface IChatView {
 }
 
 /**
- * Ink v8 tracks one `<Static>` node per root, so the header and all completed
- * turns share a single instance here and are printed once into scrollback.
- * The static frame spans the viewport with the same left inset as Main.
+ * The full-width header is printed once into scrollback; the chat column and
+ * persistent context sidebar share a row below it so the sidebar stays beside
+ * the conversation as it updates.
  */
 export function ChatView({ model, modelName, numCtx }: IChatView) {
-  const { columns, rows } = useWindowSize();
-  const completedEnd = model.isLoading
-    ? Math.max(0, model.messages.length - 2)
-    : model.messages.length;
-  const completed: StaticItem[] = [
-    { kind: 'header' },
-    ...model.messages.slice(0, completedEnd).map((message, index) => ({
-      kind: 'message' as const,
-      message,
-      index,
-    })),
-  ];
+  const { columns } = useWindowSize();
   const frameWidth = Math.max(20, columns - 2);
 
   return (
     <Box flexDirection="column" width="100%">
       <Static
         style={{ width: frameWidth, marginLeft: 1, marginRight: 1 }}
-        items={completed}
+        items={[{ kind: 'header' as const }]}
       >
-        {(item) => item.kind === 'header'
-          ? (
-            <Box key="header" width="100%">
-              <Header model={modelName} numCtx={numCtx} />
-            </Box>
-          )
-          : (
-            <Box key={`chat-${item.index}`} width="100%">
-              <MessageRow
-                message={item.message}
-                isLast={item.index === model.messages.length - 1}
-                isLoading={false}
-                rows={rows}
-                columns={columns}
-              />
-            </Box>
-          )}
+        {() => (
+          <Box key="header" width="100%">
+            <Header model={modelName} numCtx={numCtx} />
+          </Box>
+        )}
       </Static>
-      <Main model={model} completedEnd={completedEnd} />
+      <Main model={model} />
     </Box>
   );
 }
