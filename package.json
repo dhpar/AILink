@@ -7,7 +7,8 @@
     "dev": "tsx src/index.tsx",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/context.test.ts tests/policy.test.ts tests/session.test.ts tests/render-loop.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
