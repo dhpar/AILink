@@ -27,7 +27,13 @@ function Reader ({ source, width, maxHeight, scrollActive = false }: IReader) {
       ),
     [source, width],
   )
-  const height = Math.max(1, Math.min(layout.totalLines, maxHeight))
+  const height = Math.max(
+    1, 
+    Math.min(
+      layout.totalLines, 
+      maxHeight
+    )
+  );
 
   useMarkdownScroll({
     totalLines: layout.totalLines,
@@ -42,7 +48,7 @@ function Reader ({ source, width, maxHeight, scrollActive = false }: IReader) {
       layout={layout}
       width={width}
       height={height}
-      scrollOffset={offset}
+      scrollOffset={offset} 
     />
   )
 }
