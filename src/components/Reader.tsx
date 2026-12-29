@@ -7,12 +7,14 @@ import {
 import { useState, useMemo } from "react"
 
 interface IReader {
-  source: string;
-  width: number;
-  maxHeight: number;
+    source: string;
+    width: number;
+    maxHeight: number;
+    /** Disabled by default so scroll keys never hijack chat typing. */
+    scrollActive?: boolean;
 }
 
-function Reader ({ source, width, maxHeight }: IReader) {
+function Reader ({ source, width, maxHeight, scrollActive = false }: IReader) {
   const [offset, setOffset] = useState(0)
 
   // Laying out once and passing `layout` skips the parse on every scroll frame.
@@ -38,7 +40,8 @@ function Reader ({ source, width, maxHeight }: IReader) {
     height,
     offset,
     onChange: setOffset,
-  });
+    active: scrollActive,
+  })
 
   return (
     <MarkdownViewport

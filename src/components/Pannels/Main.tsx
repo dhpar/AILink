@@ -1,74 +1,53 @@
-import { 
-    Box, 
-    CursorPosition, 
-    DOMElement, 
-    measureElement, 
-    Text,
-    useCursor,
-    useWindowSize
-} from "ink";
-import { useState, useRef, useEffect } from "react";
-import stringWidth from "string-width";
-import ModelOutput from "../ModelOutput.js";
+import { Box, Text, useWindowSize } from "ink";
+import ContextBar from "../ContextBar.js";
+import MessageRow from "../MessageRow.js";
 import UserInput from "../UserInput.js";
 import { IModel } from '../../CustomHooks/useModel.js';
 
-export default function Main({model}:{model: IModel}){
-    const {input, isLoading, error, messages} = model;
-    const [inputOrigin, setInputOrigin] = useState<CursorPosition>();
-    const inputRef = useRef<DOMElement | null>(null);
-    const { setCursorPosition } = useCursor();
+export default function Main({ model }: { model: IModel }) {
+    const { input, isLoading, error, messages, lastThinking, usage, thinkMode, lastThink } = model;
     const { columns, rows } = useWindowSize();
-    const inputWidth = stringWidth(input);
-    const availableInputWidth = Math.max(1, columns - 1 - (inputOrigin?.x ?? 0));
-    const wrappedRows = inputWidth === 0
-        ? 0
-        : Math.floor((inputWidth - 1) / availableInputWidth);
 
-    const inputCursorPosition = !isLoading && inputOrigin
-        ? {
-            x: inputOrigin.x + inputWidth - wrappedRows * availableInputWidth,
-            y: inputOrigin.y + wrappedRows,
-        }
-        : undefined;
-    setCursorPosition(inputCursorPosition);
+    return (
+        <Box flexDirection="row" width="100%" paddingX={1}>
+            <Box flexDirection="column" width="75%" paddingRight={1}>
+                {messages.map((message, index) => {
+                    const isLast = index === messages.length - 1;
+                    return (
+                        <Box key={`chat-${index}`} width="100%">
+                            <MessageRow
+                                message={message}
+                                isLast={isLast}
+                                isLoading={isLoading && isLast}
+                                isComplete={!isLoading || !isLast}
+                                lastThinking={lastThinking}
+                                rows={rows}
+                                columns={columns}
+                            />
+                        </Box>
+                    );
+                })}
 
-    useEffect(() => {
-        if (isLoading || !inputRef.current) {
-            setInputOrigin(undefined);
-            return;
-        }
+                {error && (
+                    <Box borderStyle="single" borderColor="red" paddingX={1} marginBottom={1}>
+                        <Text color="red">Error: {error}</Text>
+                    </Box>
+                )}
 
-        const { x, y } = measureElement(inputRef.current);
-        setInputOrigin({ x, y });
-    }, [columns, isLoading, input]);
+                {!isLoading &&
+                    <UserInput input={input} isActive={true} />
+                }
+            </Box>
 
-	return (
-        <Box 
-            flexDirection="column" 
-            padding={1}
-            width={"75%"}
-        >            
-            {messages.map((message, index) => (
-                <Box key={`chat-${index}`} width="100%">{   
-                    message.role === 'user' ? 
-                        <UserInput 
-                            key={`ModelOutput-${index}`} 
-                            input={message.content} 
-                            isActive={index === messages.length - 1}/> 
-                        : 
-                        <ModelOutput 
-                            key={`ModelOutput-${index}`} 
-                            isLoading={isLoading} 
-                            isLastMessage={index === messages.length - 1} 
-                            rows={rows}
-                            message={message} 
-                        />
-                    }
-                </Box>
-            ))}
-
-            {!isLoading && <UserInput input={input} />}
+            <Box flexDirection="column" width="25%" paddingLeft={1}>
+                {usage && (
+                    <ContextBar
+                        usage={usage}
+                        thinkMode={thinkMode}
+                        lastThink={lastThink}
+                    />
+                )}
+            </Box>
         </Box>
-	);
+    );
 }
