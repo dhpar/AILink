@@ -51,7 +51,7 @@ function createMocks(options: MockOptions = {}) {
       chatRequests.push(request);
       if (options.chatImpl) return options.chatImpl(request);
       return makeStream([
-        { message: { role: 'assistant', content: 'Hi there' }, done: false },
+        { message: { role: 'assistant', content: '{"content":"Hi there"}' }, done: false },
         {
           message: { role: 'assistant', content: '' },
           done: true,
@@ -158,8 +158,8 @@ test('submit enforces num_ctx/num_predict and strips thinking from history', asy
 test('streaming accumulates thinking for display and merges tool calls into history', async () => {
   const mocks = createMocks({
     chatImpl: async () => makeStream([
-      { message: { role: 'assistant', thinking: 'internal ', tool_calls: [{ function: { name: 'getOSProcessTree', arguments: {} } }] }, done: false },
-      { message: { role: 'assistant', thinking: 'reasoning', content: 'Checking', tool_calls: [{ function: { name: '', arguments: { maxDepth: 2 } } }] }, done: false },
+      { message: { role: 'assistant', thinking: 'internal ', content: '{"con', tool_calls: [{ function: { name: 'getOSProcessTree', arguments: {} } }] }, done: false },
+      { message: { role: 'assistant', thinking: 'reasoning', content: 'tent":"Checking"}', tool_calls: [{ function: { name: '', arguments: { maxDepth: 2 } } }] }, done: false },
       { message: { role: 'assistant', content: '' }, done: true, prompt_eval_count: 20, eval_count: 9 },
     ]),
   });
@@ -209,7 +209,7 @@ test('num_predict adapts to real completion counts and frees history budget', as
   const completions = [300, 20];
   const mocks = createMocks({
     chatImpl: async () => makeStream([
-      { message: { role: 'assistant', content: 'ok' }, done: true, prompt_eval_count: 50, eval_count: completions.shift() ?? 20 },
+      { message: { role: 'assistant', content: '{"content":"ok"}' }, done: true, prompt_eval_count: 50, eval_count: completions.shift() ?? 20 },
     ]),
   });
   const session = new ChatSession({ client: mocks.client, spawnServe: mocks.spawnServe });
@@ -264,7 +264,7 @@ test('session calibrates estimator from real Ollama prompt counts across turns',
   const mocks = createMocks({
     chatImpl: async () => makeStream([
       {
-        message: { role: 'assistant', content: 'ok' },
+        message: { role: 'assistant', content: '{"content":"ok"}' },
         done: true,
         prompt_eval_count: promptCounts.shift() ?? 200,
         eval_count: 5,

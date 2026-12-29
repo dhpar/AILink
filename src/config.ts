@@ -13,18 +13,30 @@ export interface HarnessConfig {
   think: boolean;
   /** Extra tokens reserved for chat-template and framing overhead. */
   contextMarginTokens: number;
+  /** Retries allowed after a model output fails guardrail validation. */
+  outputRetries: number;
 }
 
 /** 8K is the largest context we allow on a 6GB VRAM GPU by default. */
 export const HARD_MAX_NUM_CTX = 8192;
 export const DEFAULT_NUM_CTX = 4096;
 export const DEFAULT_MODEL = 'gemma4:e2b-it-qat';
+export const DEFAULT_OUTPUT_RETRIES = 1;
+export const MAX_OUTPUT_RETRIES = 3;
 
 function readPositiveInt(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
   const raw = process.env[name];
   if (!raw) return fallback;
   const parsed = Number.parseInt(raw, 10);
   if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(parsed, max);
+}
+
+function readNonNegativeInt(name: string, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
   return Math.min(parsed, max);
 }
 
@@ -46,5 +58,6 @@ export function loadConfig(): HarnessConfig {
     keepAlive: process.env.AILINK_KEEP_ALIVE?.trim() || '10m',
     think: thinkEnv !== '0' && thinkEnv !== 'false',
     contextMarginTokens: 128,
+    outputRetries: readNonNegativeInt('AILINK_OUTPUT_RETRIES', DEFAULT_OUTPUT_RETRIES, MAX_OUTPUT_RETRIES),
   };
 }

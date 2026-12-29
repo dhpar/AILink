@@ -1,4 +1,5 @@
 import type { Message } from 'ollama';
+import type { GuardrailIssue } from '../guardrails/types.js';
 
 export interface TokenUsage {
   promptTokens: number;
@@ -40,6 +41,12 @@ export interface ContextUsageSnapshot {
 export type SessionPhase = 'starting' | 'downloading' | 'warming' | 'ready' | 'error';
 export type ThinkMode = 'auto' | 'on' | 'off';
 
+/** Prompt text restored into the input box; `seq` ensures each draft is applied once. */
+export interface InputDraft {
+  text: string;
+  seq: number;
+}
+
 export interface ChatSnapshot {
   messages: Message[];
   isLoading: boolean;
@@ -52,11 +59,20 @@ export interface ChatSnapshot {
   /** Thinking text of the current/latest turn, kept out of message history. */
   lastThinking: string;
   usage: ContextUsageSnapshot;
+  /** 1-based model attempt for the current/last turn. */
+  attempt: number;
+  /** Number of guardrail retries used in the current/last turn. */
+  retriesUsed: number;
+  /** Maximum retries allowed after a failed output validation (AILINK_OUTPUT_RETRIES). */
+  maxRetries: number;
+  /** Set when a rejected prompt should be put back into the input box. */
+  inputDraft: InputDraft | null;
 }
 
 export type HarnessEvent =
   | { type: 'session:progress'; phase: SessionPhase; status: string }
   | { type: 'session:ready'; model: string; numCtx: number }
   | { type: 'turn:start'; messages: Message[] }
+  | { type: 'turn:retry'; attempt: number; maxAttempts: number; issues: GuardrailIssue[] }
   | { type: 'state:changed'; snapshot: ChatSnapshot }
   | { type: 'error'; message: string };

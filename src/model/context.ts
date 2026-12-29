@@ -255,13 +255,22 @@ export class ContextUsageTracker {
     return this.snapshot;
   }
 
-  /** Calibrate estimates with Ollama's actual `prompt_eval_count` / `eval_count`. */
-  recordTurn(usage: TokenUsage, preparation?: ContextPreparation): ContextUsageSnapshot {
+  /**
+   * Calibrate estimates with Ollama's actual `prompt_eval_count` / `eval_count`.
+   * Pass `{ calibrate: false }` when retry feedback made the prompt differ from
+   * the prepared conversation history so the estimator sample is not polluted.
+   */
+  recordTurn(
+    usage: TokenUsage,
+    preparation?: ContextPreparation,
+    options: { calibrate?: boolean } = {},
+  ): ContextUsageSnapshot {
     const promptTokens = Math.max(0, usage.promptTokens);
     const completionTokens = Math.max(0, usage.completionTokens);
     const usedLastTurn = promptTokens + completionTokens;
     const effectivePreparation = preparation ?? this.lastPreparation;
-    if (effectivePreparation) {
+    const shouldCalibrate = options.calibrate ?? true;
+    if (effectivePreparation && shouldCalibrate) {
       this.estimator.observeTurn(effectivePreparation.messages, promptTokens);
     }
     const projectedTokens = Math.min(

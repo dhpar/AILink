@@ -23,7 +23,7 @@ The project is intended primarily for **local models** (via Ollama).
 
 ## Current State
 
-The current implementation is a minimal terminal chat TUI built with Ink + React. It connects to a local Ollama model and supports basic multi-turn chat in memory.
+The current implementation is a minimal terminal chat TUI built with Ink + React. It connects to a local Ollama model and supports basic multi-turn chat in memory. Chat turns are protected by Zod guardrails: user prompts are checked against a schema and token budget, and model replies are requested and validated as structured JSON with configurable retries. The guardrail module is organized around named profiles so future multi-model / multi-agent orchestration can add per-agent schemas.
 
 ### Features (Implemented / Not Implemented)
 
@@ -42,13 +42,14 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 | Usage budgets | Partial | Hard `num_ctx` cap, adaptive `num_predict` reserve, and per-turn thinking control implemented; token expenditure limits per tier not yet. |
 | Context management (usage tracking, compaction, etc.) | Partial | Token/context budget manager, real-count token estimator calibration, `num_ctx` cap, adaptive output reserve, history trimming and visual usage display implemented; semantic compaction/folding not yet. |
 | Task phases | Not implemented | Planned harness capability. |
-| Guardrails | Not implemented | Planned harness capability. |
-| Agent/subagent orchestration | Not implemented | Planned harness capability. |
+| Guardrails | Implemented | Zod schemas validate user input (non-empty, trimmed, within the prompt token budget) and structured model output (`{ "content": string }`). Model replies use Ollama structured outputs (`format` JSON Schema derived from Zod) with configurable validation retries. See [docs/guardrails.md](docs/guardrails.md). |
+| Structured model output | Implemented | Chat responses are requested as JSON via Ollama `format`; the parsed `content` is rendered as markdown and stored in history. Partial JSON content streams live to the UI. |
+| Agent/subagent orchestration | Not implemented | Planned harness capability. Guardrail profiles/registry and context hooks (`agentId`, `model`) provide the seam for per-agent schemas; see [docs/guardrails.md](docs/guardrails.md). |
 | Agent run inspector (spawned agents, objectives, runtime, attention needed) | Not implemented | Planned harness capability. |
 | Token manager (expenditure and per-tier limits) | Not implemented | Planned harness capability. |
 | Train-of-thought / reasoning trace visibility | Partial | Thinking text is shown live in the side panel and kept out of message history; persisted per-turn traces not yet. |
 | Session save/load / history persistence | Not implemented | Current session is not persisted. |
-| Configurable settings (env/CLI/config file) | Partial | Environment variables implemented (`AILINK_MODEL`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`); CLI/config file not yet. |
+| Configurable settings (env/CLI/config file) | Partial | Environment variables implemented (`AILINK_MODEL`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`, `AILINK_OUTPUT_RETRIES`); CLI/config file not yet. |
 
 ## Requirements
 
@@ -84,10 +85,13 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 - Type `:clear` and press **Enter** to clear conversation history, token usage, calibration, and the adaptive output reserve.
 - Type `:q` and press **Enter** to quit.
 - Press **Ctrl+C** to quit.
+- Every prompt (the live input and each prompt kept in history) shows two meter bars: estimated tokens (`~used/budget tok`) and characters (`used/budget chars`). The character budget is derived from the same token budget with the calibrated estimator. The live input updates as you type, and its border/bar turns yellow near the limit and red when over budget. Over-budget or invalid prompts are not sent; the error appears above the input and the prompt stays available for editing.
+- Every assistant response also shows token and character meters against the output reserve (`num_predict`), updating while streaming. Character limits are equivalent limits derived from the token budget, not a separate model limit.
+- After a model reply fails schema validation through all retries, the error is shown, the failed turn is removed from history, and the original prompt is placed back into the input box for editing and resubmission.
 
 The app starts a local terminal chat session and sends your messages to the configured Ollama model. Startup shows an animated loading status while it starts Ollama (if needed), pulls a missing model, and warms the model into GPU memory with the same `num_ctx` cap used for chat. This cold-load warmup (with retries) prevents the first prompt from failing while Ollama is still loading the model.
 
-Completed turns are printed once into terminal scrollback via Ink `<Static>`, so scrolling up shows each prompt/response pair once instead of a repeatedly redrawn input panel.
+The full-width header is printed once via Ink `<Static>`; the chat column below it (messages, errors, active input) is redrawn by Ink, while the persistent context sidebar stays beside the conversation.
 
 ## Configuration (Current)
 
@@ -101,6 +105,18 @@ Configuration is via environment variables (or a `.env`-style setup in your shel
 | `AILINK_NUM_PREDICT_MIN` | `128` | Lower bound for the adaptive output reserve. |
 | `AILINK_KEEP_ALIVE` | `10m` | Ollama `keep_alive` duration. |
 | `AILINK_THINK` | `true` | Global ceiling for thinking mode; set to `false` or `0` to disable it entirely. |
+| `AILINK_OUTPUT_RETRIES` | `1` | Retries after a model reply fails JSON/Zod output validation (clamped to `0..3`; `0` disables retries). |
+
+### Guardrails (Zod)
+
+Guardrails live in `src/guardrails/` and are built on [Zod](https://zod.dev/):
+
+- **Input:** `ChatUserInputSchema` requires a non-empty trimmed `{ prompt }`. A context-aware check rejects prompts whose estimated token cost exceeds the current input-token budget. Validation runs after TUI commands and per-turn `/think` / `/nothink` directives are handled. Rejected prompts are not sent and are restored to the input box with an `Input guardrail: ...` error.
+- **Output:** chat replies are requested as JSON matching `ChatModelOutputSchema` (`{ "content": string }`, strict). The JSON Schema passed to Ollama's `format` option is derived from the Zod schema via `z.toJSONSchema()`. The markdown `content` is extracted incrementally while streaming, rendered in the TUI, and stored in history (thinking stays out of history).
+- **Retries:** if the final reply is invalid JSON or fails Zod validation, AILink retries with a corrective system message describing the validation issues. The UI shows progress: the loading label becomes `Retrying 1/1`, the thinking side panel shows attempt and retry meter bars (`attempt X/Y`, `retry R/M`), and the context sidebar shows a retry bar for the latest turn. A `turn:retry` event is emitted on the session bus. If all attempts fail, the turn is rolled back from history, an `Output guardrail rejected...` error is shown, and the original prompt is restored in the input box.
+- **Prompt and response meters:** every prompt (active input and history) shows estimated tokens (`~N/budget tok`) and characters (`N/budget chars`) against the current input budget; every assistant response shows estimated tokens against the output reserve and exact characters against its derived character limit. The active input updates live using the calibrated token estimator (with `/think` directives stripped). Bars turn yellow at 75%, red at 90% or over budget.
+
+See [docs/guardrails.md](docs/guardrails.md) for schemas, failure behavior, and the multi-agent extension plan.
 
 The context budget manager reserves output and framing tokens, drops the oldest turns first while always keeping the current user prompt and system messages, and truncates oversized messages.
 
@@ -128,7 +144,7 @@ The context panel sits in a persistent right-hand sidebar beside the chat. The b
 - `▒` yellow — reply reserve held for the next turn (`num_predict`)
 - `░` dim — unused capacity
 
-The percentage is `(last prompt + last reply) / num_ctx` for the most recent turn. Because real token counts only arrive after Ollama responds, history trimming uses a calibrated character-to-token estimate; the context bar also displays the active thinking mode, whether thinking was used on the last turn, and the current estimator value.
+The percentage is `(last prompt + last reply) / num_ctx` for the most recent turn. Because real token counts only arrive after Ollama responds, history trimming uses a calibrated character-to-token estimate; the context bar also displays the active thinking mode, whether thinking was used on the last turn, the current estimator value, and a guardrail retry meter bar (`retry used/max`) for the latest turn.
 
 ## Scripts
 
@@ -150,8 +166,13 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   ├── config.ts                 # Environment-driven model and context config
 │   ├── core/
 │   │   ├── events.ts             # Typed event bus
-│   │   ├── session.ts            # Headless chat session / Ollama streaming
+│   │   ├── session.ts            # Headless chat session / Ollama streaming / guardrail retries
 │   │   └── types.ts              # Snapshot, token usage and event types
+│   ├── guardrails/
+│   │   ├── chat.ts               # Chat input/output Zod schemas + partial JSON extraction
+│   │   ├── index.ts              # Default registry + public exports
+│   │   ├── registry.ts           # GuardrailRegistry, validation + Zod->JSON Schema helpers
+│   │   └── types.ts              # GuardrailProfile / context / issue types
 │   ├── model/
 │   │   ├── context.ts            # Token/context budget manager + usage tracker
 │   │   ├── policy.ts             # Per-turn think decision + adaptive output reserve
@@ -163,9 +184,11 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   ├── components/
 │   │   ├── BootScreen.tsx        # Startup / cold-load status screen
 │   │   ├── ContextBar.tsx        # Visual context budget ("vitality") bar
+│   │   ├── MeterBar.tsx          # Shared segmented block meter (context, tokens, attempts, retries)
+│   │   ├── MetricMeter.tsx       # Labeled single meter (bar + value/limit + unit)
 │   │   ├── Header.tsx            # Full-width centered title + shortcut bars
-│   │   ├── MessageRow.tsx        # Single completed turn in scrollback
-│   │   ├── ModelOutput.tsx       # Assistant response panel
+│   │   ├── MessageRow.tsx        # Single completed turn with token/character meters
+│   │   ├── ModelOutput.tsx       # Assistant response panel (meters, markdown, thinking side)
 │   │   ├── Reader.tsx            # Markdown response reader/viewport
 │   │   ├── UserInput.tsx         # Presentational input box
 │   │   └── Pannels/
@@ -174,7 +197,9 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   └── tools/
 │       └── getOSProcessTree.ts
 ├── docs/
-│   └── inspiration/         # UI/reference inspiration assets
+│   ├── guardrails.md         # Guardrail behavior + multi-model/agent extension plan
+│   └── inspiration/          # UI/reference inspiration assets
+├── tests/                    # Unit tests (context, policy, guardrails, session) + TUI render tests
 ├── package.json
 └── tsconfig.json
 ```
@@ -187,8 +212,8 @@ The next steps for AILink are to evolve from a basic chat TUI into a fuller AI h
 - streaming responses
 - tool execution and permissions
 - context and token management (including compaction/budgets)
-- guardrails and task-phase control
-- agent/subagent orchestration and observability
+- additional guardrail profiles (tool-call/permission validation) and task-phase control
+- agent/subagent orchestration and observability built on the guardrail profile registry
 - session persistence
 
 ## License

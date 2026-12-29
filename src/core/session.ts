@@ -1,22 +1,47 @@
 import { spawn } from 'node:child_process';
 import ollama, { type ChatResponse, type Message, type ToolCall } from 'ollama';
 import { loadConfig, type HarnessConfig } from '../config.js';
+import {
+  CHAT_PROFILE,
+  type ChatModelOutput,
+  type ChatUserInput,
+  defaultGuardrails,
+  estimateChatPromptTokens,
+  extractPartialChatContent,
+  formatGuardrailIssues,
+  type GuardrailProfile,
+  type GuardrailRegistry,
+  toOutputJsonSchema,
+  validateGuardrailInput,
+  validateStructuredOutput,
+} from '../guardrails/index.js';
 import { ContextUsageTracker, createContextBudget, prepareMessages, sanitizeMessage, type ContextBudget } from '../model/context.js';
 import { decideThink, OutputReserveController } from '../model/policy.js';
 import { mergeToolCalls } from '../model/stream.js';
-import { TokenEstimator } from '../model/tokens.js';
+import { MESSAGE_OVERHEAD_TOKENS, TokenEstimator } from '../model/tokens.js';
 import { EventBus, type HarnessBus } from './events.js';
-import type { ChatSnapshot, HarnessEvent, SessionPhase, ThinkMode, TokenUsage } from './types.js';
+import type { ChatSnapshot, HarnessEvent, InputDraft, SessionPhase, ThinkMode, TokenUsage } from './types.js';
 
 export interface ChatSessionDeps {
   config: HarnessConfig;
   bus: HarnessBus;
   client: Pick<typeof ollama, 'list' | 'pull' | 'chat' | 'generate'>;
   spawnServe: typeof spawn;
+  /** Registry of guardrail profiles; defaults to the built-in chat profile. */
+  guardrails: GuardrailRegistry;
+  /** Profile name used for this chat session (defaults to `chat`). */
+  profile: string;
 }
 
 const OLLAMA_START_TIMEOUT_MS = 30_000;
 const STARTUP_RETRY_ATTEMPTS = 3;
+
+class OutputGuardrailError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'OutputGuardrailError';
+  }
+}
 
 async function withRetry<T>(operation: () => Promise<T>, attempts = STARTUP_RETRY_ATTEMPTS, delayMs = 600): Promise<T> {
   let lastError: unknown;
@@ -54,6 +79,10 @@ export class ChatSession {
   private readonly baseBudget: ContextBudget;
   private readonly usage: ContextUsageTracker;
   private readonly reserveController: OutputReserveController;
+  private readonly guardrails: GuardrailRegistry;
+  private readonly profileName: string;
+  private readonly profile: GuardrailProfile<ChatUserInput, ChatModelOutput>;
+  private readonly outputJsonSchema: Record<string, unknown>;
 
   private messages: Message[] = [];
   private lastThinking = '';
@@ -64,12 +93,20 @@ export class ChatSession {
   private phase: SessionPhase = 'starting';
   private startupStatus = 'Checking Ollama server...';
   private readyPromise: Promise<void> | null = null;
+  private attempt = 1;
+  private retriesUsed = 0;
+  private inputDraft: InputDraft | null = null;
+  private inputDraftSeq = 0;
 
   constructor(deps: Partial<ChatSessionDeps> = {}) {
     this.config = deps.config ?? loadConfig();
     this.bus = deps.bus ?? new EventBus<HarnessEvent>();
     this.client = deps.client ?? ollama;
     this.spawnServe = deps.spawnServe ?? spawn;
+    this.guardrails = deps.guardrails ?? defaultGuardrails;
+    this.profileName = deps.profile ?? CHAT_PROFILE;
+    this.profile = this.guardrails.get<ChatUserInput, ChatModelOutput>(this.profileName);
+    this.outputJsonSchema = toOutputJsonSchema(this.profile);
     this.baseBudget = createContextBudget(
       this.config.numCtx,
       this.config.numPredict,
@@ -158,6 +195,10 @@ export class ChatSession {
       lastThink: this.lastThink,
       lastThinking: this.lastThinking,
       usage: this.usage.getSnapshot(),
+      attempt: this.attempt,
+      retriesUsed: this.retriesUsed,
+      maxRetries: this.config.outputRetries,
+      inputDraft: this.inputDraft ? { ...this.inputDraft } : null,
     };
   }
 
@@ -171,6 +212,9 @@ export class ChatSession {
     this.lastThinking = '';
     this.lastThink = false;
     this.error = null;
+    this.attempt = 1;
+    this.retriesUsed = 0;
+    this.inputDraft = null;
     this.reserveController.reset();
     this.usage.reset();
     this.emitState();
@@ -180,25 +224,108 @@ export class ChatSession {
     this.bus.emit({ type: 'state:changed', snapshot: this.getSnapshot() });
   }
 
+  private restoreInputDraft(text: string): void {
+    this.inputDraft = { text, seq: ++this.inputDraftSeq };
+  }
+
+  /** Token budget currently available to a user prompt for the next turn. */
+  getPromptBudgetTokens(): number {
+    const budget = createContextBudget(
+      this.config.numCtx,
+      this.reserveController.getReserve(),
+      this.config.contextMarginTokens,
+    );
+    return budget.maxInputTokens;
+  }
+
+  /**
+   * Live estimate for the input box: strips per-turn `/think` / `/nothink`
+   * directives the same way `submit` does, so the TUI count matches what will
+   * actually be sent to the model.
+   */
+  estimatePromptTokens(input: string): number {
+    const decision = decideThink(input, { mode: this.thinkMode, configThink: this.config.think });
+    const trimmed = decision.prompt.trim();
+    if (!trimmed) return 0;
+    return estimateChatPromptTokens(trimmed, this.usage.estimator);
+  }
+
+  /** Effective prompt characters after stripping `/think` / `/nothink` and trimming. */
+  estimatePromptChars(input: string): number {
+    const decision = decideThink(input, { mode: this.thinkMode, configThink: this.config.think });
+    return decision.prompt.trim().length;
+  }
+
+  /**
+   * Estimated tokens (text, tool calls, message overhead) and exact content
+   * characters for any message; used by the per-message UI meters.
+   */
+  measureMessage(
+    message: Pick<Message, 'role' | 'content' | 'tool_calls' | 'images'>,
+  ): { tokens: number; chars: number } {
+    const content = message.content ?? '';
+    return {
+      tokens: this.usage.estimator.estimateMessageTokens({
+        role: message.role,
+        content,
+        ...(message.tool_calls?.length ? { tool_calls: message.tool_calls } : {}),
+        ...(message.images?.length ? { images: message.images } : {}),
+      }),
+      chars: content.length,
+    };
+  }
+
+  /** Maximum characters that fit a token budget for one message (using the calibrated estimator). */
+  getCharLimitForTokens(tokens: number): number {
+    const usableTokens = Math.max(0, Math.floor(tokens) - MESSAGE_OVERHEAD_TOKENS);
+    return this.usage.estimator.charsForTokens(usableTokens);
+  }
+
   async submit(prompt: string): Promise<void> {
+    if (this.isLoading) return;
     const decision = decideThink(prompt, {
       mode: this.thinkMode,
       configThink: this.config.think,
     });
     const trimmed = decision.prompt.trim();
-    if (this.isLoading || !trimmed) return;
+    if (!trimmed) return;
+
+    const inputResult = validateGuardrailInput(
+      this.profile,
+      { prompt: trimmed },
+      {
+        profile: this.profile.name,
+        estimator: this.usage.estimator,
+        maxInputTokens: this.getPromptBudgetTokens(),
+        model: this.config.model,
+      },
+    );
+    if (!inputResult.success) {
+      const message = `Input guardrail: ${formatGuardrailIssues(inputResult.issues)}`;
+      this.error = message;
+      this.restoreInputDraft(prompt);
+      this.bus.emit({ type: 'error', message });
+      this.emitState();
+      return;
+    }
+    const userPrompt = inputResult.data.prompt;
 
     await this.ensureReady();
     if (this.phase !== 'ready') return;
 
+    const previousMessages = this.messages;
+    const previousLastThinking = this.lastThinking;
     this.isLoading = true;
     this.error = null;
     this.lastThinking = '';
     this.lastThink = decision.think;
+    this.attempt = 1;
+    this.retriesUsed = 0;
+    this.inputDraft = null;
 
     const nextMessages: Message[] = [
-      ...this.messages.map(sanitizeMessage),
-      { role: 'user', content: trimmed },
+      ...previousMessages.map(sanitizeMessage),
+      { role: 'user', content: userPrompt },
     ];
     this.messages = [
       ...nextMessages,
@@ -213,66 +340,146 @@ export class ChatSession {
         this.reserveController.getReserve(),
         this.config.contextMarginTokens,
       );
-      const preparation = prepareMessages(nextMessages, turnBudget, this.usage.estimator);
+      let preparation = prepareMessages(nextMessages, turnBudget, this.usage.estimator);
       this.usage.recordPreparation(preparation);
 
-      const stream = await this.client.chat({
-        model: this.config.model,
-        messages: preparation.messages,
-        stream: true,
-        think: decision.think,
-        keep_alive: this.config.keepAlive,
-        options: {
-          num_ctx: turnBudget.numCtx,
-          num_predict: turnBudget.maxOutputTokens,
-        },
-      });
+      const maxAttempts = this.config.outputRetries + 1;
+      let finalContent: string | undefined;
+      let finalToolCalls: ToolCall[] = [];
 
-      let content = '';
-      let thinking = '';
-      let toolCalls: ToolCall[] = [];
-      let finalResponse: ChatResponse | undefined;
-
-      for await (const part of stream) {
-        content += part.message?.content ?? '';
-        thinking += part.message?.thinking ?? '';
-        toolCalls = mergeToolCalls(toolCalls, part.message?.tool_calls ?? []);
-        this.lastThinking = thinking;
-
-        this.messages = [
-          ...nextMessages,
-          {
-            role: 'assistant',
-            content,
-            thinking,
-            ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
-          },
-        ];
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        this.attempt = attempt;
+        this.retriesUsed = attempt - 1;
+        this.lastThinking = '';
+        if (attempt > 1) {
+          this.messages = [...nextMessages, { role: 'assistant', content: '', thinking: '' }];
+        }
         this.emitState();
 
-        if (part.done) {
-          finalResponse = part;
+        const stream = await this.client.chat({
+          model: this.config.model,
+          messages: preparation.messages,
+          stream: true,
+          think: decision.think,
+          format: this.outputJsonSchema,
+          keep_alive: this.config.keepAlive,
+          options: {
+            num_ctx: turnBudget.numCtx,
+            num_predict: turnBudget.maxOutputTokens,
+          },
+        });
+
+        let rawContent = '';
+        let thinking = '';
+        let toolCalls: ToolCall[] = [];
+        let finalResponse: ChatResponse | undefined;
+
+        for await (const part of stream) {
+          rawContent += part.message?.content ?? '';
+          thinking += part.message?.thinking ?? '';
+          toolCalls = mergeToolCalls(toolCalls, part.message?.tool_calls ?? []);
+          this.lastThinking = thinking;
+
+          const partialContent = extractPartialChatContent(rawContent);
+          this.messages = [
+            ...nextMessages,
+            {
+              role: 'assistant',
+              content: partialContent,
+              thinking,
+              ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+            },
+          ];
+          this.emitState();
+
+          if (part.done) {
+            finalResponse = part;
+          }
         }
+
+        const validation = validateStructuredOutput(
+          this.profile,
+          rawContent,
+          {
+            profile: this.profile.name,
+            estimator: this.usage.estimator,
+            model: this.config.model,
+          },
+        );
+
+        if (validation.success) {
+          finalContent = validation.data.content;
+          finalToolCalls = toolCalls;
+          if (finalResponse) {
+            const tokenUsage = toTokenUsage(finalResponse);
+            this.reserveController.recordCompletion(tokenUsage.completionTokens);
+            this.usage.recordTurn(tokenUsage, preparation, { calibrate: attempt === 1 });
+          }
+          break;
+        }
+
+        const isLastAttempt = attempt === maxAttempts;
+        if (finalResponse) {
+          const tokenUsage = toTokenUsage(finalResponse);
+          if (isLastAttempt) {
+            this.reserveController.recordCompletion(tokenUsage.completionTokens);
+            this.usage.recordTurn(tokenUsage, preparation, { calibrate: false });
+          }
+        }
+
+        if (isLastAttempt) {
+          const attemptsLabel = attempt === 1 ? '1 attempt' : `${attempt} attempts`;
+          throw new OutputGuardrailError(
+            `Output guardrail rejected the model response after ${attemptsLabel}: ` +
+            formatGuardrailIssues(validation.issues),
+          );
+        }
+
+        this.bus.emit({
+          type: 'turn:retry',
+          attempt: attempt + 1,
+          maxAttempts,
+          issues: validation.issues,
+        });
+
+        const correctiveMessage: Message = {
+          role: 'system',
+          content:
+            `Your previous response failed output validation: ${formatGuardrailIssues(validation.issues)}. ` +
+            'Reply again with only valid JSON matching the required schema: {"content":"<your answer>"}.',
+        };
+        preparation = prepareMessages(
+          [...nextMessages, correctiveMessage],
+          turnBudget,
+          this.usage.estimator,
+        );
+        this.usage.recordPreparation(preparation);
       }
 
-      if (finalResponse) {
-        const tokenUsage = toTokenUsage(finalResponse);
-        this.reserveController.recordCompletion(tokenUsage.completionTokens);
-        this.usage.recordTurn(tokenUsage, preparation);
+      if (finalContent === undefined) {
+        throw new Error('No validated model output was produced.');
       }
 
       const committed = sanitizeMessage({
         role: 'assistant',
-        content,
-        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+        content: finalContent,
+        ...(finalToolCalls.length ? { tool_calls: finalToolCalls } : {}),
       });
-      this.messages = content || toolCalls.length
+      this.messages = finalContent || finalToolCalls.length
         ? [...nextMessages, committed]
         : nextMessages;
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : 'Unknown error';
       this.error = message;
-      this.messages = nextMessages;
+      if (caught instanceof OutputGuardrailError) {
+        // Pull the whole failed turn back out of history and return the prompt
+        // to the input box so the user can edit and resubmit it.
+        this.messages = previousMessages;
+        this.lastThinking = previousLastThinking;
+        this.restoreInputDraft(prompt);
+      } else {
+        this.messages = nextMessages;
+      }
       this.bus.emit({ type: 'error', message });
     } finally {
       this.isLoading = false;

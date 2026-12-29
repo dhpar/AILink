@@ -5,7 +5,11 @@ import UserInput from "../UserInput.js";
 import { IModel } from '../../CustomHooks/useModel.js';
 
 export default function Main({ model }: { model: IModel }) {
-    const { input, isLoading, error, messages, lastThinking, usage, thinkMode, lastThink } = model;
+    const {
+        input, isLoading, error, messages, lastThinking, usage, thinkMode, lastThink,
+        attempt, retriesUsed, maxRetries, inputTokens, inputChars, inputTokenLimit,
+        inputCharLimit, replyTokenLimit, replyCharLimit, messageMetrics,
+    } = model;
     const { columns, rows } = useWindowSize();
 
     return (
@@ -13,6 +17,8 @@ export default function Main({ model }: { model: IModel }) {
             <Box flexDirection="column" width="75%" paddingRight={1}>
                 {messages.map((message, index) => {
                     const isLast = index === messages.length - 1;
+                    const metrics = messageMetrics?.[index];
+                    const isUser = message.role === 'user';
                     return (
                         <Box key={`chat-${index}`} width="100%">
                             <MessageRow
@@ -21,6 +27,13 @@ export default function Main({ model }: { model: IModel }) {
                                 isLoading={isLoading && isLast}
                                 isComplete={!isLoading || !isLast}
                                 lastThinking={lastThinking}
+                                attempt={isLast ? attempt : undefined}
+                                retriesUsed={isLast ? retriesUsed : undefined}
+                                maxRetries={isLast ? maxRetries : undefined}
+                                tokenCount={metrics?.tokens}
+                                tokenLimit={isUser ? inputTokenLimit : replyTokenLimit}
+                                charCount={metrics?.chars}
+                                charLimit={isUser ? inputCharLimit : replyCharLimit}
                                 rows={rows}
                                 columns={columns}
                             />
@@ -35,7 +48,14 @@ export default function Main({ model }: { model: IModel }) {
                 )}
 
                 {!isLoading &&
-                    <UserInput input={input} isActive={true} />
+                    <UserInput
+                        input={input}
+                        isActive={true}
+                        tokenCount={inputTokens}
+                        tokenLimit={inputTokenLimit}
+                        charCount={inputChars}
+                        charLimit={inputCharLimit}
+                    />
                 }
             </Box>
 
@@ -45,6 +65,8 @@ export default function Main({ model }: { model: IModel }) {
                         usage={usage}
                         thinkMode={thinkMode}
                         lastThink={lastThink}
+                        retriesUsed={retriesUsed}
+                        maxRetries={maxRetries}
                     />
                 )}
             </Box>

@@ -1,10 +1,15 @@
 import { Box, Text, useWindowSize } from 'ink';
 import type { ContextUsageSnapshot, ThinkMode } from '../core/types.js';
+import MeterBar from './MeterBar.js';
 
 interface IContextBar {
   usage: ContextUsageSnapshot;
   thinkMode?: ThinkMode;
   lastThink?: boolean;
+  /** Guardrail retries used on the current/last turn. */
+  retriesUsed?: number;
+  /** Maximum guardrail retries allowed per turn. */
+  maxRetries?: number;
   /** Width of the bar in terminal columns; derived from the sidebar width when omitted. */
   barWidth?: number;
 }
@@ -23,6 +28,8 @@ export default function ContextBar({
   usage,
   thinkMode,
   lastThink,
+  retriesUsed = 0,
+  maxRetries,
   barWidth,
 }: IContextBar) {
   const { columns } = useWindowSize();
@@ -31,21 +38,6 @@ export default function ContextBar({
   const compact = contentWidth < 17;
   const width = Math.max(4, Math.min(barWidth ?? contentWidth - 1, 22));
   const limit = Math.max(1, usage.limit);
-  const toChars = (tokens: number) =>
-    Math.max(0, Math.min(width, Math.round((Math.max(0, tokens) / limit) * width)));
-
-  let promptChars = toChars(usage.lastPromptTokens);
-  let completionChars = toChars(usage.lastCompletionTokens);
-  let reserveChars = toChars(usage.outputReserve);
-
-  // Keep the total within width, preserving prompt > completion > reserve priority.
-  const overflow = Math.max(0, promptChars + completionChars + reserveChars - width);
-  reserveChars = Math.max(0, reserveChars - overflow);
-  const remaining = Math.max(0, width - promptChars - completionChars - reserveChars);
-  completionChars = Math.min(completionChars, remaining);
-  promptChars = Math.min(promptChars, Math.max(0, width - completionChars - reserveChars));
-  const freeChars = Math.max(0, width - promptChars - completionChars - reserveChars);
-
   const color = usage.percentUsed >= 90 ? 'red' : usage.percentUsed >= 75 ? 'yellow' : 'green';
   const framingTokens = Math.max(0, usage.limit - usage.inputBudget - usage.outputReserve);
   const isTrimmed = usage.droppedMessages > 0 || usage.truncatedMessages > 0;
@@ -53,12 +45,15 @@ export default function ContextBar({
   return (
     <Box flexDirection="column" borderStyle="single" borderColor={color} paddingX={1}>
       <Text bold color={color}>CONTEXT {usage.percentUsed}%</Text>
-      <Text>
-        <Text color="green">{'█'.repeat(promptChars)}</Text>
-        <Text color="cyan">{'▓'.repeat(completionChars)}</Text>
-        <Text color="yellow">{'▒'.repeat(reserveChars)}</Text>
-        <Text dimColor>{'░'.repeat(freeChars)}</Text>
-      </Text>
+      <MeterBar
+        width={width}
+        total={limit}
+        segments={[
+          { value: usage.lastPromptTokens, color: 'green' },
+          { value: usage.lastCompletionTokens, color: 'cyan', char: '▓' },
+          { value: usage.outputReserve, color: 'yellow', char: '▒' },
+        ]}
+      />
       {compact ? (
         <>
           <Text><Text color="green">█</Text><Text dimColor> prompt</Text></Text>
@@ -111,6 +106,18 @@ export default function ContextBar({
             </Text>
           </>
         )
+      )}
+      {maxRetries !== undefined && maxRetries > 0 && (
+        <>
+          <Text color={retriesUsed > 0 ? 'yellow' : undefined} dimColor={retriesUsed === 0}>
+            retry {retriesUsed}/{maxRetries}
+          </Text>
+          <MeterBar
+            width={width}
+            total={maxRetries}
+            segments={[{ value: retriesUsed, color: 'yellow' }]}
+          />
+        </>
       )}
       {isTrimmed && (
         <Text color="yellow">

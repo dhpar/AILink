@@ -1,6 +1,7 @@
 import { Box, Text, useWindowSize } from "ink";
 import Reader from "./Reader.js";
 import Side from "./Pannels/Side.js";
+import MetricMeter from "./MetricMeter.js";
 import { useLoadingIndicator } from "../CustomHooks/useLoadingIndicator.js";
 import type { Message } from "ollama";
 
@@ -12,6 +13,20 @@ interface IModelOutput {
   columns?: number;
   thinking?: string;
   error?: string;
+  /** 1-based model attempt for the current/last turn. */
+  attempt?: number;
+  /** Guardrail retries used for the current/last turn. */
+  retriesUsed?: number;
+  /** Maximum retries allowed for the current/last turn. */
+  maxRetries?: number;
+  /** Estimated tokens used by this response. */
+  tokenCount?: number;
+  /** Output token budget for responses. */
+  tokenLimit?: number;
+  /** Exact character count of this response. */
+  charCount?: number;
+  /** Character limit equivalent to the output token budget. */
+  charLimit?: number;
   /** Completed messages show their full response instead of a scrolling viewport. */
   isComplete?: boolean;
 }
@@ -24,6 +39,13 @@ export default function ModelOutput({
   columns: columnsProp,
   thinking,
   error,
+  attempt,
+  retriesUsed = 0,
+  maxRetries,
+  tokenCount,
+  tokenLimit,
+  charCount,
+  charLimit,
   isComplete = false,
 }: IModelOutput) {
   const { columns: windowColumns } = useWindowSize();
@@ -33,7 +55,10 @@ export default function ModelOutput({
     : Math.max(1, rows - 10);
   // Main panel gets ~75% of the 75%-wide Main pane, minus borders/padding and the Side panel.
   const readerWidth = Math.max(1, Math.min(85, Math.floor(columns * 0.75 * 0.75) - 10));
-  const loadingText = useLoadingIndicator(isLoading && isLastMessage, 'Loading');
+  const loadingLabel = retriesUsed > 0 && maxRetries !== undefined && maxRetries > 0
+    ? `Retrying ${retriesUsed}/${maxRetries}`
+    : 'Loading';
+  const loadingText = useLoadingIndicator(isLoading && isLastMessage, loadingLabel);
 
   const source = error
     ? error
@@ -41,8 +66,13 @@ export default function ModelOutput({
       ? loadingText
       : message.content;
 
+  const showMetrics =
+    (message.content?.length ?? 0) > 0 ||
+    (tokenCount ?? 0) > 0 ||
+    (charCount ?? 0) > 0;
+
   return (
-    <Box flexDirection="row">
+    <Box flexDirection="row" width="100%">
       <Box
         flexDirection="column"
         borderStyle="single"
@@ -57,6 +87,28 @@ export default function ModelOutput({
             Assistant
           </Text>
         </Box>
+        {showMetrics && ((tokenCount !== undefined && tokenLimit !== undefined) ||
+          (charCount !== undefined && charLimit !== undefined)) && (
+          <Box flexDirection="column" marginBottom={1}>
+            {tokenCount !== undefined && tokenLimit !== undefined && (
+              <MetricMeter
+                value={tokenCount}
+                limit={tokenLimit}
+                label="tok"
+                prefix="~"
+                color="green"
+              />
+            )}
+            {charCount !== undefined && charLimit !== undefined && (
+              <MetricMeter
+                value={charCount}
+                limit={charLimit}
+                label="chars"
+                color="cyan"
+              />
+            )}
+          </Box>
+        )}
         <Reader
           source={source}
           maxHeight={readerMaxHeight}
@@ -67,6 +119,9 @@ export default function ModelOutput({
         message={message}
         thinking={thinking}
         isComplete={isComplete}
+        attempt={attempt}
+        retriesUsed={retriesUsed}
+        maxRetries={maxRetries}
         readerWidth={Math.max(1, Math.floor(columns * 0.75 * 0.25) - 6)}
       />
     </Box>

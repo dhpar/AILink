@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test --test-concurrency=1 tests/context.test.ts tests/policy.test.ts tests/session.test.ts tests/render-loop.test.mjs"
+    "test": "node --import tsx --test --test-concurrency=1 tests/context.test.ts tests/policy.test.ts tests/guardrails.test.ts tests/session.test.ts tests/render-loop.test.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",
@@ -27,6 +27,7 @@
     "ink-scrollable-box": "^2.0.1",
     "ollama": "^0.5.16",
     "react": "^19.3.1",
-    "string-width": "^8.3.0"
+    "string-width": "^8.3.0",
+    "zod": "^4.6.7"
   }
 }
