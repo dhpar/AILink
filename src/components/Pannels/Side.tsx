@@ -11,7 +11,6 @@ interface ISide {
 
 export default function Side({
   message,
-  thinking,
   isComplete = false,
   readerWidth,
 }: ISide) {
@@ -19,21 +18,13 @@ export default function Side({
   const readerMaxHeight = isComplete ? 10_000 : Math.max(1, rows - 10);
   const width = readerWidth ?? Math.max(1, Math.floor(columns * 0.75 * 0.25) - 6);
   const toolCalls = message.tool_calls ?? [];
-  const thoughtText = thinking ?? message.thinking ?? '';
+  const thoughtText = message.thinking ?? '';
 
   return (
-    <Box
-      borderStyle="single"
-      borderColor="yellow"
-      paddingX={1}
-      paddingY={1}
-      marginBottom={2}
-      flexDirection="column"
-      width="25%"
-    >
+    <>
       <Box paddingBottom={1}>
         <Text bold color='yellow' dimColor>
-          Thinking
+          Though process
         </Text>
       </Box>
       <Reader
@@ -46,6 +37,6 @@ export default function Side({
           Calling tool: {toolCall.function?.name ?? 'unknown'}
         </Text>
       ))}
-    </Box>
+    </>
   );
 }

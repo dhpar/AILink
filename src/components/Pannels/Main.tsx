@@ -5,11 +5,11 @@ import UserInput from "../UserInput.js";
 import { IModel } from '../../CustomHooks/useModel.js';
 
 export default function Main({ model }: { model: IModel }) {
-    const { input, isLoading, error, messages, lastThinking, usage, thinkMode, lastThink } = model;
+    const { input, isLoading, error, messages, lastThinking } = model;
     const { columns, rows } = useWindowSize();
 
     return (
-        <Box flexDirection="row" width="100%" paddingX={1}>
+        <>
             <Box flexDirection="column" width="75%" paddingRight={1}>
                 {messages.map((message, index) => {
                     const isLast = index === messages.length - 1;
@@ -35,19 +35,8 @@ export default function Main({ model }: { model: IModel }) {
                 )}
 
                 {!isLoading &&
-                    <UserInput input={input} isActive={true} />
-                }
+                    <UserInput input={input} isActive={true} />}
             </Box>
-
-            <Box flexDirection="column" width="25%" paddingLeft={1}>
-                {usage && (
-                    <ContextBar
-                        usage={usage}
-                        thinkMode={thinkMode}
-                        lastThink={lastThink}
-                    />
-                )}
-            </Box>
-        </Box>
+        </>
     );
 }

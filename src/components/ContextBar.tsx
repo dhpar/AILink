@@ -27,7 +27,7 @@ export default function ContextBar({
 }: IContextBar) {
   const { columns } = useWindowSize();
   // Conservative inner width of the 25% sidebar (inset + box border + padding).
-  const contentWidth = Math.max(8, Math.floor(columns * 0.25) - 6);
+  const contentWidth = Math.max(8, Math.floor(columns * 0.35) - 6);
   const compact = contentWidth < 17;
   const width = Math.max(4, Math.min(barWidth ?? contentWidth - 1, 22));
   const limit = Math.max(1, usage.limit);
@@ -51,7 +51,7 @@ export default function ContextBar({
   const isTrimmed = usage.droppedMessages > 0 || usage.truncatedMessages > 0;
 
   return (
-    <Box flexDirection="column" borderStyle="single" borderColor={color} paddingX={1}>
+    <Box flexDirection="column" width={contentWidth} padding={1}>
       <Text bold color={color}>CONTEXT {usage.percentUsed}%</Text>
       <Text>
         <Text color="green">{'█'.repeat(promptChars)}</Text>
@@ -59,15 +59,16 @@ export default function ContextBar({
         <Text color="yellow">{'▒'.repeat(reserveChars)}</Text>
         <Text dimColor>{'░'.repeat(freeChars)}</Text>
       </Text>
+      <Box flexDirection='column'>
       {compact ? (
-        <>
-          <Text><Text color="green">█</Text><Text dimColor> prompt</Text></Text>
-          <Text><Text color="cyan">▓</Text><Text dimColor> reply</Text></Text>
-          <Text><Text color="yellow">▒</Text><Text dimColor> reserve</Text></Text>
-          <Text dimColor>░ free</Text>
-        </>
-      ) : (
-        <>
+          <>
+            <Text><Text color="green">█</Text><Text dimColor> prompt</Text></Text>
+            <Text><Text color="cyan">▓</Text><Text dimColor> reply</Text></Text>
+            <Text><Text color="yellow">▒</Text><Text dimColor> reserve</Text></Text>
+            <Text dimColor>░ free</Text>
+          </>
+        ) : (
+          <>
           <Text>
             <Text color="green">█</Text><Text dimColor> prompt </Text>
             <Text color="cyan">▓</Text><Text dimColor> reply</Text>
@@ -78,12 +79,13 @@ export default function ContextBar({
           </Text>
         </>
       )}
-      <Text dimColor>hist {usage.inputBudget}</Text>
-      <Text dimColor>rep {usage.outputReserve}</Text>
+      </Box>
+      <Text dimColor>Prompt {usage.inputBudget}</Text>
+      <Text dimColor>Reserved {usage.outputReserve}</Text>
       {compact ? (
         <>
           <Text dimColor>frame {framingTokens}</Text>
-          <Text dimColor>cap {usage.limit}</Text>
+          <Text dimColor>Limit {usage.limit}</Text>
         </>
       ) : (
         <Text dimColor>frame {framingTokens} = {usage.limit}</Text>
