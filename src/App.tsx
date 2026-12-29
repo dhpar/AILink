@@ -4,6 +4,7 @@ import Header from './components/Header.js';
 import Main from './components/Pannels/Main.js';
 import useModel, { type IModel } from './CustomHooks/useModel.js';
 import { session } from './core/session.js';
+import ContextBar from './components/ContextBar.js';
 
 interface IChatView {
   model: IModel;
@@ -19,9 +20,9 @@ interface IChatView {
 export function ChatView({ model, modelName, numCtx }: IChatView) {
   const { columns } = useWindowSize();
   const frameWidth = Math.max(20, columns - 2);
-
+  const { usage, thinkMode, lastThink } = model;
   return (
-    <Box flexDirection="column" width="100%">
+    <Box flexDirection="column" width="frameWidth">
       <Static
         style={{ width: frameWidth, marginLeft: 1, marginRight: 1 }}
         items={[{ kind: 'header' as const }]}
@@ -32,7 +33,17 @@ export function ChatView({ model, modelName, numCtx }: IChatView) {
           </Box>
         )}
       </Static>
-      <Main model={model} />
+      <Box flexDirection='row'>
+        <Main model={model} />
+\        {usage && (
+            <ContextBar
+                usage={usage}
+                thinkMode={thinkMode}
+                lastThink={lastThink}
+            />
+        )}
+      </Box>
+      
     </Box>
   );
 }

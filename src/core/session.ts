@@ -161,7 +161,7 @@ export class ChatSession {
     };
   }
 
-  setThinkMode(mode: ThinkMode): void {
+  setThinkMode(mode: ThinkMode = 'auto'): void {
     this.thinkMode = mode;
     this.emitState();
   }

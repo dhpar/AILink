@@ -1,5 +1,5 @@
 import { Box, Text } from 'ink';
-
+import COLOR from '../Styles/colors.ts';
 interface IUserInput {
   input: string;
   isLoading?: boolean;
@@ -11,31 +11,43 @@ export default function UserInput({
   input = '',
   isActive = false,
 }: IUserInput) {
+  const { 
+    primaryLight, 
+    primaryLighter, 
+    primaryDarker, 
+    accentDarker 
+  } = COLOR;
+
+  const borderColor = primaryDarker;
+  const backgroundColor = isActive? primaryDarker : undefined;
+  const textColor = isActive? primaryLight : primaryLighter;
+
   return (
     <Box
       flexDirection="column"
-      borderStyle="single"
+      borderStyle={"round"}
+      borderColor={borderColor}
       borderLeft={true}
-      borderTop={true}
-      borderRight={true}
-      borderBottom={true}
-      borderColor="green"
+      borderTop={false}
+      borderRight={false}
+      borderBottom={false}
       padding={1}
       marginBottom={2}
       width="100%"
+      backgroundColor={backgroundColor}
     >
       <Box paddingBottom={1}>
-        <Text bold color="green" wrap="wrap" dimColor>
+        <Text bold color={textColor} wrap="wrap" dimColor>
           You
         </Text>
       </Box>
-      <Text>
-        {isActive ? (
+      <Text color={textColor}>
+        { isActive ? (
           <>
             {input}
-            <Text inverse> </Text>
+            <Text inverse />
           </>
-        ) : input}
+        ) : input }
       </Text>
     </Box>
   );

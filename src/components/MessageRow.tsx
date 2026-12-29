@@ -17,13 +17,10 @@ export default function MessageRow({
   message,
   isLast = false,
   isLoading = false,
-  lastThinking,
-  isComplete = !isLoading,
   rows,
-  columns,
 }: IMessageRow) {
   if (message.role === 'user') {
-    return <UserInput input={message.content} isActive={false} />;
+    return <UserInput input={message.content} isActive={isLast} />;
   }
 
   return (
@@ -31,10 +28,7 @@ export default function MessageRow({
       message={message}
       isLoading={isLoading}
       isLastMessage={isLast}
-      thinking={isLast ? lastThinking : undefined}
       rows={rows}
-      columns={columns}
-      isComplete={isComplete}
     />
   );
 }
