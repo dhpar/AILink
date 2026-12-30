@@ -14,7 +14,7 @@ function renderMain({ isLoading, response = '', columns = 80 }) {
   const component = `
     import React from 'react';
     import { PassThrough } from 'node:stream';
-    import { render } from 'ink';
+    import { render, Box } from 'ink';
     import Main from './src/components/Pannels/Main.tsx';
 
     const stdout = new PassThrough();
@@ -31,7 +31,11 @@ function renderMain({ isLoading, response = '', columns = 80 }) {
     stdin.isTTY = true;
     stdin.setRawMode = () => {};
 
-    const app = render(React.createElement(Main, {
+    const app = render(React.createElement(Box, {
+      flexDirection: 'column',
+      width: '100%',
+      height: 24,
+    }, React.createElement(Main, {
       model: {
         messages: [
           { role: 'user', content: 'test prompt' },
@@ -41,7 +45,7 @@ function renderMain({ isLoading, response = '', columns = 80 }) {
         error: null,
         input: '',
       },
-    }), { stdin, stdout, stderr, interactive: false });
+    })), { stdin, stdout, stderr, interactive: false });
 
     setTimeout(() => {
       app.cleanup();
@@ -83,10 +87,16 @@ test('header is full width, left-aligned, centered, and context panel sits besid
     import { ChatView } from './src/App.tsx';
 
     const stdout = new PassThrough();
+    stdout.setMaxListeners(50);
+    stdout.isTTY = true;
     stdout.columns = 100;
-    stdout.rows = 24;
-    let output = '';
-    stdout.on('data', (chunk) => output += chunk.toString());
+    stdout.rows = 80;
+    const writes = [];
+    const write = stdout.write.bind(stdout);
+    stdout.write = (chunk, ...rest) => {
+      writes.push(String(chunk));
+      return write(chunk, ...rest);
+    };
 
     const stderr = new PassThrough();
     const stdin = new PassThrough();
@@ -106,55 +116,58 @@ test('header is full width, left-aligned, centered, and context panel sits besid
       { role: 'assistant', content: a },
     ];
     const props = (messages) => ({
-      model: { ...base, messages },
+      model: { ...base, messages, lastThinking: 'checking the answer' },
       modelName: 'gemma4:e2b-it-qat',
       numCtx: 4096,
     });
 
     const app = render(React.createElement(ChatView, props(turn('FIRST QUESTION', 'FIRST ANSWER'))), {
-      stdin, stdout, stderr, interactive: true,
+      stdin, stdout, stderr, interactive: true, patchConsole: false,
     });
 
-    app.rerender(React.createElement(ChatView, props([
-      ...turn('FIRST QUESTION', 'FIRST ANSWER'),
-      ...turn('SECOND QUESTION', 'SECOND ANSWER'),
-    ])));
+    setTimeout(() => {
+      app.rerender(React.createElement(ChatView, props([
+        ...turn('FIRST QUESTION', 'FIRST ANSWER'),
+        { role: 'user', content: 'SECOND QUESTION' },
+        { role: 'assistant', content: 'SECOND ANSWER', thinking: 'checking the answer' },
+      ])));
+    }, 100);
 
     setTimeout(() => {
       app.cleanup();
-      process.stdout.write(JSON.stringify({ output }));
+      const frames = writes.filter((chunk) => chunk.includes('CONTEXT'));
+      const finalFrame = frames.at(-1) ?? '';
+      process.stdout.write(JSON.stringify({ output: writes.join(''), finalFrame }));
       process.exit(0);
-    }, 150);
+    }, 500);
   `);
 
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
 
-  const { output } = JSON.parse(result.stdout);
-  // Keep only the final redrawn frame after Ink's cursor-erase sequences.
-  const lastClear = output.lastIndexOf('\x1b[G');
-  const frame = lastClear === -1 ? output : output.slice(lastClear);
+  const { finalFrame } = JSON.parse(result.stdout);
+  const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const frame = stripAnsi(finalFrame);
   for (const label of ['FIRST QUESTION', 'FIRST ANSWER', 'SECOND QUESTION', 'SECOND ANSWER']) {
     assert.equal((frame.match(new RegExp(label, 'g')) ?? []).length, 1, `${label} must appear once in the chat`);
   }
 
   // Strip Ink's cursor-movement ANSI sequences before comparing visual columns.
-  const lines = output.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n');
-  const frameLines = frame.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n');
-  const doubleTops = lines.filter((line) => line.startsWith(' ╔') && line.endsWith('╗'));
+  const frameLines = frame.split('\n');
+  const doubleTops = frameLines.filter((line) => line.startsWith(' ╔') && line.endsWith('╗'));
   assert.equal(doubleTops.length, 2, 'title bar and shortcut bar must each render once');
   for (const top of doubleTops) {
     assert.equal(top.indexOf('╔'), 1, 'header must share the main pane left inset');
     assert.equal(top.indexOf('╗'), 98, 'title and shortcut bars must span the viewport minus one column of padding on each side');
   }
 
-  const mainLeft = lines.find((line) => line.startsWith(' ┌'));
+  const mainLeft = frameLines.find((line) => line.startsWith(' ┌'));
   assert.ok(mainLeft, 'main pane must share the same one-column left inset');
-  assert.equal(lines.indexOf(doubleTops[0]), 0);
+  assert.equal(frameLines.indexOf(doubleTops[0]), 0);
   assert.equal(doubleTops[0].indexOf('╔'), mainLeft.indexOf('┌'), 'header must align on the left with the app');
 
   const title = 'AILink · gemma4:e2b-it-qat · num_ctx 4096';
-  const titleLine = lines.find((line) => line.includes(title));
+  const titleLine = frameLines.find((line) => line.includes(title));
   assert.ok(titleLine, 'title bar must show the model and context limit');
   const leftPad = titleLine.indexOf(title) - titleLine.indexOf('║') - 1;
   const rightPad = titleLine.lastIndexOf('║') - (titleLine.indexOf(title) + title.length);
@@ -173,13 +186,142 @@ test('header is full width, left-aligned, centered, and context panel sits besid
   assert.match(frameLines.join('\n'), /rep 1024/);
   assert.match(frameLines.join('\n'), /frame 128 = 4096/);
 
-  const findPanelTop = (label) => lines.findIndex(
-    (line, i) => line.includes('┌') && line.includes('┐') && lines[i + 2]?.includes(label),
+  const findPanelTops = (label) => frameLines.reduce((rows, line, i) => {
+    if (line.includes('┌') && line.includes('┐') && frameLines[i + 2]?.includes(label)) {
+      rows.push(i);
+    }
+    return rows;
+  }, []);
+  const assistantTops = findPanelTops('Assistant');
+  const [thinkingTop] = findPanelTops('Thinking');
+  assert.equal(assistantTops.length, 2);
+  assert.notEqual(thinkingTop, undefined);
+  assert.ok(
+    assistantTops.includes(thinkingTop),
+    'Assistant and Thinking panels must start on the same row',
   );
-  const assistantTop = findPanelTop('Assistant');
-  const thinkingTop = findPanelTop('Thinking');
-  assert.notEqual(assistantTop, -1);
-  assert.equal(assistantTop, thinkingTop, 'Assistant and Thinking panels must start on the same row');
+});
+
+test('sidebar stays fixed in the full-viewport layout while long chat history scrolls', () => {
+  const result = runInline(`
+    import React from 'react';
+    import { PassThrough } from 'node:stream';
+    import { render } from 'ink';
+    import { ChatView } from './src/App.tsx';
+
+    const stdout = new PassThrough();
+    stdout.setMaxListeners(100);
+    stdout.isTTY = true;
+    stdout.columns = 100;
+    stdout.rows = 40;
+    const frames = [];
+    const write = stdout.write.bind(stdout);
+    stdout.write = (chunk, ...rest) => {
+      const text = String(chunk);
+      if (text.includes('CONTEXT 3%')) frames.push(text);
+      return write(chunk, ...rest);
+    };
+
+    const stderr = new PassThrough();
+    const stdin = new PassThrough();
+    stdin.isTTY = true;
+    stdin.setRawMode = () => {};
+
+    const usage = {
+      limit: 4096, inputBudget: 2944, outputReserve: 1024,
+      lastPromptTokens: 23, lastCompletionTokens: 120,
+      projectedTokens: 1047, percentUsed: 3,
+      droppedMessages: 0, truncatedMessages: 0,
+      charsPerToken: 3.5, calibrationSamples: 0,
+    };
+    const messages = [];
+    const messageMetrics = [];
+    for (let i = 1; i <= 12; i++) {
+      messages.push({ role: 'user', content: 'QUESTION ' + i });
+      messages.push({ role: 'assistant', content: 'ANSWER ' + i });
+      messageMetrics.push({ tokens: 12, chars: 13 });
+      messageMetrics.push({ tokens: 10, chars: 11 });
+    }
+    const model = {
+      messages, isLoading: false, error: null, input: 'draft',
+      lastThinking: '', thinkMode: 'auto', usage, messageMetrics,
+      attempt: 1, retriesUsed: 0, maxRetries: 1,
+      inputTokens: 5, inputChars: 5,
+      inputTokenLimit: 2944, inputCharLimit: 10290,
+      replyTokenLimit: 1024, replyCharLimit: 3570,
+    };
+
+    const app = render(React.createElement(ChatView, {
+      model, modelName: 'gemma4:e2b-it-qat', numCtx: 4096,
+    }), { stdin, stdout, stderr, interactive: true, patchConsole: false });
+
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const latestFrame = () => frames.at(-1) ?? '';
+
+    (async () => {
+      await wait(500);
+      const initial = latestFrame();
+      stdin.write('\\x1b[5~'); // PageUp
+      await wait(300);
+      const pageUp = latestFrame();
+      stdin.write('\\x1b[H'); // Home
+      await wait(300);
+      const home = latestFrame();
+      stdin.write('\\x1b[F'); // End
+      await wait(300);
+      const end = latestFrame();
+      app.cleanup();
+      process.stdout.write(JSON.stringify({ initial, pageUp, home, end }));
+      process.exit(0);
+    })();
+  `);
+
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+
+  const frames = JSON.parse(result.stdout);
+  const stripAnsi = (text) => text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+  const stripWidth = (line) => line.slice(0, 100).trimEnd();
+  const sidebarGeometry = (frame) => {
+    const lines = stripAnsi(frame).split('\n');
+    const contextRow = lines.findIndex((line) => line.includes('CONTEXT 3%'));
+    assert.notEqual(contextRow, -1, 'context sidebar must be visible');
+    const contextLine = lines[contextRow];
+    const sidebarLeft = contextLine.lastIndexOf('│', contextLine.indexOf('CONTEXT 3%'));
+    assert.ok(sidebarLeft > 60, 'sidebar must sit on the right of the chat column');
+    return {
+      contextRow,
+      sidebarLeft,
+      title: stripWidth(lines[0]),
+      shortcut: stripWidth(lines[4]),
+      inputTop: stripWidth(lines.find((line) => line.includes('~5/2944 tok')) ?? ''),
+      sidebar: stripWidth(contextLine.slice(sidebarLeft)),
+    };
+  };
+
+  const initialLines = stripAnsi(frames.initial).split('\n');
+  assert.ok(frames.initial.includes('CONTEXT 3%'), 'sidebar must be in the initial frame');
+  assert.ok(frames.initial.includes('ANSWER 12'), 'newest message must be visible at the bottom');
+  assert.doesNotMatch(initialLines.join('\n'), /QUESTION 1\b/, 'oldest messages start out of view');
+  assert.match(frames.initial, /▲ older messages · PgUp/);
+  assert.match(frames.initial, /~5\/2944 tok/, 'active input stays pinned at the bottom');
+
+  const initialGeometry = sidebarGeometry(frames.initial);
+  assert.doesNotMatch(frames.initial, /▼ newer messages · PgDn/);
+
+  assert.ok(frames.pageUp.includes('CONTEXT 3%'), 'sidebar stays visible after PageUp');
+  assert.match(frames.pageUp, /▼ newer messages · PgDn/);
+  assert.deepEqual(sidebarGeometry(frames.pageUp), initialGeometry, 'PageUp must not move the sidebar or input');
+
+  assert.ok(frames.home.includes('CONTEXT 3%'), 'sidebar stays visible at the oldest message');
+  assert.match(stripAnsi(frames.home), /QUESTION 1\b/);
+  assert.match(frames.home, /▼ newer messages · PgDn/);
+  assert.deepEqual(sidebarGeometry(frames.home), initialGeometry, 'Home must not move the sidebar or input');
+
+  assert.ok(frames.end.includes('CONTEXT 3%'), 'sidebar stays visible after End');
+  assert.match(frames.end, /ANSWER 12/);
+  assert.doesNotMatch(frames.end, /▼ newer messages · PgDn/);
+  assert.deepEqual(sidebarGeometry(frames.end), initialGeometry, 'End must not move the sidebar or input');
 });
 
 test('boot screen renders an animated loading status', () => {

@@ -35,53 +35,47 @@ export default function Side({
 
   return (
     <Box
-      borderStyle="single"
-      borderColor="yellow"
-      paddingX={1}
-      paddingY={1}
-      marginBottom={2}
-      flexDirection="column"
-      width="25%"
+        width="25%"
+        flexDirection="column"
+        flexShrink={0}
     >
-      <Box paddingBottom={1}>
-        <Text bold color='yellow' dimColor>
-          Thinking
-        </Text>
-      </Box>
-      {maxRetries !== undefined && maxAttempts !== undefined && (
-        <Box flexDirection="column" marginBottom={1}>
-          <Text color={retriesUsed > 0 ? 'yellow' : undefined} dimColor={retriesUsed === 0}>
-            attempt {attemptUsed}/{maxAttempts}
+      {thoughtText && <Box
+        borderStyle="single"
+        borderColor="yellow"
+        paddingX={1}
+        paddingY={1}
+        marginBottom={0.5}
+        flexDirection="column"
+        flexShrink={0}
+      >
+        <Box paddingBottom={1} flexShrink={0}>
+          <Text bold color='yellow' dimColor>
+            Thinking
           </Text>
-          <MeterBar
-            width={barWidth}
-            total={maxAttempts}
-            segments={[{ value: attemptUsed, color: retriesUsed > 0 ? 'yellow' : 'green' }]}
-          />
-          {maxRetries > 0 && (
-            <>
-              <Text color={retriesUsed > 0 ? 'yellow' : undefined} dimColor={retriesUsed === 0}>
-                retry {retriesUsed}/{maxRetries}
-              </Text>
-              <MeterBar
-                width={barWidth}
-                total={maxRetries}
-                segments={[{ value: retriesUsed, color: 'yellow' }]}
-              />
-            </>
-          )}
         </Box>
-      )}
-      <Reader
-        source={thoughtText}
-        maxHeight={readerMaxHeight}
-        width={width}
-      />
-      {toolCalls.map((toolCall, index) => (
-        <Text key={`tool-${index}`} color="magenta">
-          Calling tool: {toolCall.function?.name ?? 'unknown'}
+        <Reader
+          source={thoughtText}
+          maxHeight={readerMaxHeight}
+          width={width}
+        />
+      </Box>}
+      {toolCalls.length > 0 && <Box
+        borderStyle="single"
+        borderColor="yellow"
+        paddingX={1}
+        paddingY={1}
+        flexDirection="column"
+        flexShrink={0}
+      >
+        <Text bold color='yellow' dimColor>
+          Called tools:
         </Text>
-      ))}
+        {toolCalls.map((toolCall, index) => (
+          <Text key={`tool-${index}`} color="magenta">
+            {toolCall.function?.name ?? 'unknown'}
+          </Text>
+        ))}
+      </Box>}
     </Box>
   );
 }

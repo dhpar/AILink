@@ -91,7 +91,9 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 
 The app starts a local terminal chat session and sends your messages to the configured Ollama model. Startup shows an animated loading status while it starts Ollama (if needed), pulls a missing model, and warms the model into GPU memory with the same `num_ctx` cap used for chat. This cold-load warmup (with retries) prevents the first prompt from failing while Ollama is still loading the model.
 
-The full-width header is printed once via Ink `<Static>`; the chat column below it (messages, errors, active input) is redrawn by Ink, while the persistent context sidebar stays beside the conversation.
+AILink renders into the terminal's alternate screen so the layout always fits the current viewport. The full-width header, the active input box, and the right-hand context sidebar stay fixed on screen while chat history scrolls inside a bounded column between them. Chat history auto-follows new turns and stays pinned to the newest message; scrolling up pauses following until you press `End` or start a new turn.
+
+Chat scroll keys: `Up`/`Down` one line, `PageUp`/`PageDown` one page, `Home` oldest, `End` newest. When the history overflows, `▲ older messages` / `▼ newer messages` indicators show which direction has more content.
 
 ## Configuration (Current)
 
@@ -137,7 +139,7 @@ history max (inputBudget) + reply max (num_predict) + framing margin = num_ctx (
 
 With the defaults: `2944 + 1024 + 128 = 4096`. The history cap is therefore smaller than `num_ctx` on purpose—the remaining space is reserved so the model always has room to reply without overflowing the window. "budget in / out" in the bar refers to those two reserved portions.
 
-The context panel sits in a persistent right-hand sidebar beside the chat. The bar itself shows (with a matching color-coded legend printed below it in the TUI):
+The context panel sits in a sticky right-hand sidebar beside the chat; because the app is constrained to the terminal height and only the chat history scrolls, the sidebar stays visible no matter how long the conversation gets. The bar itself shows (with a matching color-coded legend printed below it in the TUI):
 
 - `█` green — last turn's prompt tokens (`prompt_eval_count`, actual)
 - `▓` cyan — last turn's reply tokens (`eval_count`, including thinking)
@@ -162,7 +164,7 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 .
 ├── src/
 │   ├── index.tsx                 # App entry point / startup bootstrap
-│   ├── App.tsx                   # Boot switch + full-width <Static> header
+│   ├── App.tsx                   # Boot switch + full-viewport fixed-header layout
 │   ├── config.ts                 # Environment-driven model and context config
 │   ├── core/
 │   │   ├── events.ts             # Typed event bus
@@ -183,6 +185,7 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   │   └── useModel.ts           # Single keyboard handler + session subscription
 │   ├── components/
 │   │   ├── BootScreen.tsx        # Startup / cold-load status screen
+│   │   ├── ChatViewport.tsx      # Bounded auto-following chat history scroller
 │   │   ├── ContextBar.tsx        # Visual context budget ("vitality") bar
 │   │   ├── MeterBar.tsx          # Shared segmented block meter (context, tokens, attempts, retries)
 │   │   ├── MetricMeter.tsx       # Labeled single meter (bar + value/limit + unit)

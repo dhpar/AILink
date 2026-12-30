@@ -43,7 +43,7 @@ export default function ContextBar({
   const isTrimmed = usage.droppedMessages > 0 || usage.truncatedMessages > 0;
 
   return (
-    <Box flexDirection="column" borderStyle="single" borderColor={color} paddingX={1}>
+    <Box flexDirection="column" borderStyle="single" borderColor={color} paddingX={1} flexShrink={0}>
       <Text bold color={color}>CONTEXT {usage.percentUsed}%</Text>
       <MeterBar
         width={width}

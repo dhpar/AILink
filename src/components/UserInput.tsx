@@ -13,6 +13,8 @@ interface IUserInput {
   charCount?: number;
   /** Character limit equivalent to the prompt token budget. */
   charLimit?: number;
+  /** Last message in the chat: omit the trailing gap so the bottom border stays visible. */
+  isLast?: boolean;
 }
 
 /** Presentational box for both history entries and the live input. */
@@ -23,6 +25,7 @@ export default function UserInput({
   tokenLimit,
   charCount,
   charLimit,
+  isLast = false,
 }: IUserInput) {
   const tokenRatio =
     tokenCount !== undefined && tokenLimit !== undefined && tokenLimit > 0
@@ -51,39 +54,44 @@ export default function UserInput({
       borderBottom={true}
       borderColor={borderColor}
       padding={1}
-      marginBottom={2}
+      marginBottom={isLast ? 0 : 2}
       width="100%"
+      flexShrink={0}
     >
-      <Box paddingBottom={1} flexDirection="column">
+      <Box paddingBottom={1} flexShrink={0}>
         <Text bold color={borderColor} wrap="wrap" dimColor>
           You
         </Text>
-        {tokenCount !== undefined && tokenLimit !== undefined && (
-          <MetricMeter
-            value={tokenCount}
-            limit={tokenLimit}
-            label="tok"
-            prefix="~"
-            color="green"
-          />
-        )}
-        {charCount !== undefined && charLimit !== undefined && (
-          <MetricMeter
-            value={charCount}
-            limit={charLimit}
-            label="chars"
-            color="cyan"
-          />
-        )}
       </Box>
-      <Text>
-        {isActive ? (
-          <>
-            {input}
-            <Text inverse> </Text>
-          </>
-        ) : input}
-      </Text>
+      <Box paddingBottom={1} flexShrink={0}>
+        <Text>
+          {isActive ? (
+            <>
+              {input}
+              <Text inverse> </Text>
+            </>
+          ) : input}
+        </Text>
+      </Box>
+      <Box justifyContent='flex-end' alignContent='flex-end' flexDirection='column' width='100%' flexShrink={0}>
+        {tokenCount !== undefined && tokenLimit !== undefined && (
+            <MetricMeter
+              value={tokenCount}
+              limit={tokenLimit}
+              label="tok"
+              prefix="~"
+              color="green"
+            />
+          )}
+          {charCount !== undefined && charLimit !== undefined && (
+            <MetricMeter
+              value={charCount}
+              limit={charLimit}
+              label="chars"
+              color="cyan"
+            />
+          )}
+      </Box>  
     </Box>
   );
 }

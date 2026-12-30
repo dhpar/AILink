@@ -89,7 +89,9 @@ export default function useModel(): IModel {
     }
 
     if (!key.escape && !key.upArrow && !key.downArrow &&
-        !key.leftArrow && !key.rightArrow && !key.tab) {
+        !key.leftArrow && !key.rightArrow && !key.tab &&
+        !key.pageUp && !key.pageDown && !key.home && !key.end &&
+        !key.ctrl) {
       setInput((current) => current + characters);
     }
   });

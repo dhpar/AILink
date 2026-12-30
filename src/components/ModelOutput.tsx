@@ -72,24 +72,25 @@ export default function ModelOutput({
     (charCount ?? 0) > 0;
 
   return (
-    <Box flexDirection="row" width="100%">
+    <Box flexDirection="row" width="100%" flexShrink={0}>
       <Box
         flexDirection="column"
         borderStyle="single"
         borderColor={error ? 'red' : 'yellow'}
         paddingX={2}
         paddingY={1}
-        marginBottom={2}
+        marginBottom={isLastMessage ? 0 : 2}
         flexGrow={1}
+        flexShrink={0}
       >
-        <Box paddingBottom={1}>
+        <Box paddingBottom={1} flexShrink={0}>
           <Text bold color='yellow' dimColor>
             Assistant
           </Text>
         </Box>
         {showMetrics && ((tokenCount !== undefined && tokenLimit !== undefined) ||
           (charCount !== undefined && charLimit !== undefined)) && (
-          <Box flexDirection="column" marginBottom={1}>
+          <Box flexDirection="column" marginBottom={1} flexShrink={0}>
             {tokenCount !== undefined && tokenLimit !== undefined && (
               <MetricMeter
                 value={tokenCount}
@@ -115,7 +116,7 @@ export default function ModelOutput({
           width={readerWidth}
         />
       </Box>
-      <Side
+      {(message.thinking || message.tool_calls) && <Side
         message={message}
         thinking={thinking}
         isComplete={isComplete}
@@ -123,7 +124,7 @@ export default function ModelOutput({
         retriesUsed={retriesUsed}
         maxRetries={maxRetries}
         readerWidth={Math.max(1, Math.floor(columns * 0.75 * 0.25) - 6)}
-      />
+      />}
     </Box>
   );
 }

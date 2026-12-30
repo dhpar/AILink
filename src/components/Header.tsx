@@ -3,19 +3,23 @@ import { Box, Text } from 'ink';
 interface IHeader {
   model: string;
   numCtx: number;
+  /** Remove vertical padding so the header stays compact in short terminals. */
+  compact?: boolean;
 }
 
-/** Full-width title and shortcut bars, printed once above chat history. */
-export default function Header({ model, numCtx }: IHeader) {
+/** Full-width title and shortcut bars, fixed above chat history. */
+export default function Header({ model, numCtx, compact = false }: IHeader) {
+  const paddingY = compact ? 0 : 1;
+
   return (
-    <Box flexDirection="column" width="100%" marginBottom={1}>
+    <Box flexDirection="column" width="100%" marginBottom={compact ? 0 : 1}>
       <Box
         borderStyle="double"
         borderColor="blueBright"
         flexDirection="row"
         justifyContent="center"
         paddingX={1}
-        paddingY={1}
+        paddingY={paddingY}
         width="100%"
       >
         <Text bold color="cyan">
@@ -28,11 +32,11 @@ export default function Header({ model, numCtx }: IHeader) {
         flexDirection="row"
         justifyContent="space-between"
         paddingX={1}
-        paddingY={1}
+        paddingY={paddingY}
         width="100%"
       >
         <Text dimColor>
-          :q exit · :clear reset · :think / :nothink / :auto
+          :q exit · :clear · :think/:nothink/:auto · PgUp/PgDn scroll
         </Text>
         <Text dimColor>Ctrl+C</Text>
       </Box>

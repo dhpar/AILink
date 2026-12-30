@@ -49,6 +49,7 @@ export default function MessageRow({
         tokenLimit={tokenLimit}
         charCount={charCount}
         charLimit={charLimit}
+        isLast={isLast}
       />
     );
   }
