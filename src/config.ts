@@ -1,3 +1,8 @@
+import { loadEnvFile } from './env.js';
+
+// Load `.env` before any config is read; real environment variables win.
+loadEnvFile();
+
 export interface HarnessConfig {
   /** Ollama model tag used by the main chat loop. */
   model: string;

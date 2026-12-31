@@ -2,8 +2,8 @@ import { Box, useWindowSize } from 'ink';
 import BootScreen from './components/BootScreen.js';
 import Header from './components/Header.js';
 import Main from './components/Pannels/Main.js';
+import Sidebar from './components/Pannels/Sidebar.js';
 import useModel, { type IModel } from './CustomHooks/useModel.js';
-import { session } from './core/session.js';
 
 interface IChatView {
   model: IModel;
@@ -13,34 +13,59 @@ interface IChatView {
 
 /**
  * Full-viewport layout (rendered in the terminal's alternate screen): a fixed
- * header, a bounded scrollable chat column, and a fixed context sidebar. The
- * sidebar never scrolls away because no child can grow the app past `rows`.
+ * full-height right sidebar, and a chat column with a pinned header, bounded
+ * scrollable history, and pinned input box beside it.
  */
 export function ChatView({ model, modelName, numCtx }: IChatView) {
   const { columns, rows } = useWindowSize();
-  const frameWidth = Math.max(20, columns - 2);
   const viewportRows = Math.max(1, rows);
+  const frameWidth = Math.max(20, columns - 2);
+  const sidebarWidth = Math.max(20, Math.min(30, Math.floor(frameWidth * 0.25)));
+  const gap = 1;
+  const mainWidth = Math.max(20, frameWidth - sidebarWidth - gap);
 
   return (
     <Box
-      flexDirection="column"
+      flexDirection="row"
       width="100%"
       height={viewportRows}
       overflow="hidden"
+      paddingX={1}
     >
       <Box
-        width={frameWidth}
-        marginLeft={1}
-        marginRight={1}
+        flexDirection="column"
+        width={mainWidth}
         flexShrink={0}
+        minHeight={0}
+        overflow="hidden"
       >
         <Header
           model={modelName}
           numCtx={numCtx}
           compact={viewportRows < 30}
         />
+        <Main model={model} />
       </Box>
-      <Main model={model} />
+
+      <Box
+        flexDirection="column"
+        width={sidebarWidth}
+        height="100%"
+        marginLeft={gap}
+        flexShrink={0}
+        borderStyle="single"
+        borderColor="blueBright"
+        paddingX={1}
+        paddingY={1}
+        overflow="hidden"
+      >
+        <Sidebar
+          model={model}
+          modelName={modelName}
+          numCtx={numCtx}
+          width={sidebarWidth}
+        />
+      </Box>
     </Box>
   );
 }
@@ -61,8 +86,8 @@ export default function App() {
   return (
     <ChatView
       model={model}
-      modelName={session.config.model}
-      numCtx={session.config.numCtx}
+      modelName={model.model}
+      numCtx={model.numCtx}
     />
   );
 }

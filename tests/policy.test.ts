@@ -67,3 +67,28 @@ test('OutputReserveController clamps to min and max', () => {
 
   assert.throws(() => new OutputReserveController({ min: 200, max: 100 }));
 });
+
+test('OutputReserveController keeps a thinking floor separate from short plain replies', () => {
+  const controller = new OutputReserveController({ min: 128, max: 1024 });
+
+  // Short non-thinking reply shrinks the plain reserve, but must not starve
+  // the next thinking turn (thinking tokens are counted in eval_count).
+  controller.recordCompletion(15, false);
+  assert.equal(controller.getReserve(false), 128);
+  assert.equal(controller.getReserve(true), 1024);
+
+  // Thinking turns adapt from their own completions, still above the floor.
+  controller.recordCompletion(700, true);
+  assert.equal(controller.getReserve(true), 1024);
+  assert.equal(controller.getReserve(false), 128);
+
+  // Repeated short thinking completions settle above the 512-token thinking floor.
+  controller.recordCompletion(10, true);
+  controller.recordCompletion(10, true);
+  controller.recordCompletion(10, true);
+  assert.equal(controller.getReserve(true), 512);
+
+  controller.reset();
+  assert.equal(controller.getReserve(true), 1024);
+  assert.equal(controller.getReserve(false), 1024);
+});

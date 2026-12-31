@@ -79,7 +79,7 @@ test('renders the complete model response in an 80-column terminal', () => {
   assert.match(result.stdout, /The model response is visible\./);
 });
 
-test('header is full width, left-aligned, centered, and context panel sits beside the chat', () => {
+test('header sits in the chat column and context panel fills the full-height right sidebar', () => {
   const result = runInline(`
     import React from 'react';
     import { PassThrough } from 'node:stream';
@@ -154,17 +154,32 @@ test('header is full width, left-aligned, centered, and context panel sits besid
 
   // Strip Ink's cursor-movement ANSI sequences before comparing visual columns.
   const frameLines = frame.split('\n');
-  const doubleTops = frameLines.filter((line) => line.startsWith(' ╔') && line.endsWith('╗'));
+  const doubleTops = frameLines.filter((line) => line.startsWith(' ╔') && line.includes('╗'));
   assert.equal(doubleTops.length, 2, 'title bar and shortcut bar must each render once');
   for (const top of doubleTops) {
-    assert.equal(top.indexOf('╔'), 1, 'header must share the main pane left inset');
-    assert.equal(top.indexOf('╗'), 98, 'title and shortcut bars must span the viewport minus one column of padding on each side');
+    assert.equal(top.indexOf('╔'), 1, 'header must share the chat column left inset');
+    assert.equal(top.indexOf('╗'), 73, 'header must stop at the right edge of the chat column');
+    assert.ok(
+      top.indexOf('┌') === 75 || top.indexOf('│') === 75,
+      'full-height sidebar border must start one column after the header',
+    );
+    assert.ok(
+      top.indexOf('┐') === 98 || top.lastIndexOf('│') === 98,
+      'sidebar must span the viewport minus one column of right padding',
+    );
   }
 
   const mainLeft = frameLines.find((line) => line.startsWith(' ┌'));
-  assert.ok(mainLeft, 'main pane must share the same one-column left inset');
+  assert.ok(mainLeft, 'chat column must render');
   assert.equal(frameLines.indexOf(doubleTops[0]), 0);
   assert.equal(doubleTops[0].indexOf('╔'), mainLeft.indexOf('┌'), 'header must align on the left with the app');
+
+  // Sidebar border must run from the very first row to the very last viewport row.
+  const sidebarTop = frameLines[0];
+  const sidebarBottom = frameLines.at(-1);
+  assert.equal(sidebarTop.indexOf('┌'), 75, 'sidebar top border starts on row 0');
+  assert.equal(sidebarBottom.indexOf('└'), 75, 'sidebar bottom border reaches the last viewport row');
+  assert.equal(sidebarBottom.indexOf('┘'), 98);
 
   const title = 'AILink · gemma4:e2b-it-qat · num_ctx 4096';
   const titleLine = frameLines.find((line) => line.includes(title));
@@ -175,13 +190,12 @@ test('header is full width, left-aligned, centered, and context panel sits besid
 
   const contextLine = frameLines.find((line) => line.includes('CONTEXT 3%'));
   assert.ok(contextLine, 'context panel must stay visible beside the chat');
-  const chatTop = frameLines.find((line) => line.startsWith(' ┌'));
-  assert.ok(chatTop, 'chat column must render');
   const sidebarLeft = contextLine.lastIndexOf('│', contextLine.indexOf('CONTEXT 3%'));
-  assert.ok(
-    sidebarLeft > chatTop.indexOf('┐'),
-    'context panel must be in a right-hand sidebar, not below the chat',
-  );
+  assert.equal(sidebarLeft, 75, 'context panel must be inside the full-height right sidebar');
+  const modelLine = frameLines.find((line) => line.includes('MODEL'));
+  assert.ok(modelLine, 'sidebar must show the active model');
+  assert.ok(modelLine.indexOf('MODEL') > 75, 'model label must be inside the sidebar');
+  assert.match(frameLines.join('\n'), /│ gemma4:e2b-it-qat/);
   assert.match(frameLines.join('\n'), /hist 2944/);
   assert.match(frameLines.join('\n'), /rep 1024/);
   assert.match(frameLines.join('\n'), /frame 128 = 4096/);

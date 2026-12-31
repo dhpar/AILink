@@ -12,6 +12,8 @@ interface IContextBar {
   maxRetries?: number;
   /** Width of the bar in terminal columns; derived from the sidebar width when omitted. */
   barWidth?: number;
+  /** Render the border itself (false when nested inside a full-height sidebar). */
+  bordered?: boolean;
 }
 
 /**
@@ -31,19 +33,26 @@ export default function ContextBar({
   retriesUsed = 0,
   maxRetries,
   barWidth,
+  bordered = true,
 }: IContextBar) {
   const { columns } = useWindowSize();
   // Conservative inner width of the 25% sidebar (inset + box border + padding).
   const contentWidth = Math.max(8, Math.floor(columns * 0.25) - 6);
-  const compact = contentWidth < 17;
   const width = Math.max(4, Math.min(barWidth ?? contentWidth - 1, 22));
+  const compact = width < 17;
   const limit = Math.max(1, usage.limit);
   const color = usage.percentUsed >= 90 ? 'red' : usage.percentUsed >= 75 ? 'yellow' : 'green';
   const framingTokens = Math.max(0, usage.limit - usage.inputBudget - usage.outputReserve);
   const isTrimmed = usage.droppedMessages > 0 || usage.truncatedMessages > 0;
 
   return (
-    <Box flexDirection="column" borderStyle="single" borderColor={color} paddingX={1} flexShrink={0}>
+    <Box
+      flexDirection="column"
+      borderStyle={bordered ? 'single' : undefined}
+      borderColor={color}
+      paddingX={bordered ? 1 : 0}
+      flexShrink={0}
+    >
       <Text bold color={color}>CONTEXT {usage.percentUsed}%</Text>
       <MeterBar
         width={width}

@@ -5,6 +5,10 @@ import { session } from '../core/session.js';
 import type { ChatSnapshot, ContextUsageSnapshot, SessionPhase, ThinkMode } from '../core/types.js';
 
 export interface IModel {
+  /** Active Ollama model tag (`AILINK_MODEL` in `.env`, swappable via `setModel`). */
+  model: string;
+  numCtx: number;
+  setModel: (model: string) => void;
   messages: Message[];
   isLoading: boolean;
   error: string | null;
@@ -96,10 +100,13 @@ export default function useModel(): IModel {
     }
   });
 
-  const inputTokenLimit = session.getPromptBudgetTokens();
+  const inputTokenLimit = session.getPromptBudgetTokens(input);
   const replyTokenLimit = snapshot.usage.outputReserve;
 
   return {
+    model: snapshot.model,
+    numCtx: snapshot.numCtx,
+    setModel: (model: string) => session.setModel(model),
     messages: snapshot.messages,
     isLoading: snapshot.isLoading,
     error: snapshot.error,

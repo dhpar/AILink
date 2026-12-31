@@ -48,6 +48,10 @@ export interface InputDraft {
 }
 
 export interface ChatSnapshot {
+  /** Ollama model tag active for this session (from `.env` / `AILINK_MODEL`, swappable at runtime). */
+  model: string;
+  /** Hard context window (options.num_ctx). */
+  numCtx: number;
   messages: Message[];
   isLoading: boolean;
   error: string | null;

@@ -27,6 +27,7 @@ The built-in profile is `chat` in `src/guardrails/chat.ts`.
 ### Retries and failure handling
 
 - If the final output fails JSON parsing or Zod validation, AILink retries with a corrective system message describing the validation issues. The number of retries is controlled by `AILINK_OUTPUT_RETRIES` (default `1`, max `3`; `0` disables retries).
+- When Ollama reports `done_reason=length` (the reply was cut off by `num_predict`), the truncation is included in the validation issues and `num_predict` is expanded (up to `AILINK_NUM_PREDICT`) for the retry. Thinking turns also reserve separate, thinking-aware output headroom so a previous short non-thinking reply cannot shrink `num_predict` below what reasoning plus the JSON envelope require.
 - While retrying, partial output is cleared, and the UI shows progress:
   - the assistant loading indicator reads `Retrying 1/1` (or the configured maximum);
   - the thinking side panel shows meter bars for `attempt X/Y` and `retry R/M`;

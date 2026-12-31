@@ -39,7 +39,6 @@ export default function ModelOutput({
   columns: columnsProp,
   thinking,
   error,
-  attempt,
   retriesUsed = 0,
   maxRetries,
   tokenCount,
@@ -116,15 +115,12 @@ export default function ModelOutput({
           width={readerWidth}
         />
       </Box>
-      {(message.thinking || message.tool_calls) && <Side
+      <Side
         message={message}
         thinking={thinking}
         isComplete={isComplete}
-        attempt={attempt}
-        retriesUsed={retriesUsed}
-        maxRetries={maxRetries}
         readerWidth={Math.max(1, Math.floor(columns * 0.75 * 0.25) - 6)}
-      />}
+      />
     </Box>
   );
 }

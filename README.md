@@ -35,7 +35,7 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 | Basic run feedback | Implemented | Animated loading indicator (`useLoadingIndicator`) for model responses and startup/cold-load status (`BootScreen`). |
 | Exit controls | Implemented | Use `:q` or `Ctrl+C` to exit. |
 | Streaming responses | Implemented | Assistant output streams into the markdown reader as chunks arrive. |
-| Configurable model selection | Implemented | Set `AILINK_MODEL` (defaults to `gemma4:e2b-it-qat`). |
+| Configurable model selection | Implemented | Change `AILINK_MODEL` in `.env` (defaults to `gemma4:e2b-it-qat`); `ChatSession.setModel()` provides the runtime seam for in-app switching. |
 | Configurable provider support (OpenAI, Anthropic, etc.) | Not implemented | Ollama/local-model workflow is the current focus. |
 | Tool / function calling | Not implemented | No tool execution layer yet. |
 | Permissions / approval controls | Not implemented | Planned harness capability. |
@@ -49,7 +49,7 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 | Token manager (expenditure and per-tier limits) | Not implemented | Planned harness capability. |
 | Train-of-thought / reasoning trace visibility | Partial | Thinking text is shown live in the side panel and kept out of message history; persisted per-turn traces not yet. |
 | Session save/load / history persistence | Not implemented | Current session is not persisted. |
-| Configurable settings (env/CLI/config file) | Partial | Environment variables implemented (`AILINK_MODEL`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`, `AILINK_OUTPUT_RETRIES`); CLI/config file not yet. |
+| Configurable settings (env/CLI/config file) | Partial | `.env` file and environment variables implemented (`AILINK_MODEL`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_NUM_PREDICT_MIN`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`, `AILINK_OUTPUT_RETRIES`); in-app model picker, CLI/config file not yet. |
 
 ## Requirements
 
@@ -65,13 +65,17 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
    npm install
    ```
 
-2. **Pull the default local model (Ollama)**
+2. **Pull a local model (Ollama)**
 
    ```bash
    ollama pull gemma4:e2b-it-qat
    ```
 
-3. **Run AILink (development mode)**
+3. **Choose the model in `.env`**
+
+   Copy `.env.example` to `.env` if needed, then change `AILINK_MODEL` to any pulled Ollama model tag. To swap models later, edit that line and restart AILink (or use `ChatSession.setModel()` from code to switch without restarting). Real environment variables override `.env`.
+
+4. **Run AILink (development mode)**
 
    ```bash
    npm run dev
@@ -91,13 +95,13 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 
 The app starts a local terminal chat session and sends your messages to the configured Ollama model. Startup shows an animated loading status while it starts Ollama (if needed), pulls a missing model, and warms the model into GPU memory with the same `num_ctx` cap used for chat. This cold-load warmup (with retries) prevents the first prompt from failing while Ollama is still loading the model.
 
-AILink renders into the terminal's alternate screen so the layout always fits the current viewport. The full-width header, the active input box, and the right-hand context sidebar stay fixed on screen while chat history scrolls inside a bounded column between them. Chat history auto-follows new turns and stays pinned to the newest message; scrolling up pauses following until you press `End` or start a new turn.
+AILink renders into the terminal's alternate screen so the layout always fits the current viewport. A full-height right sidebar (like the opencode TUI) displays the active model, `num_ctx`, and the context meter from the top row to the bottom row. The header, active input box, and sidebar stay fixed on screen while chat history scrolls inside the bounded chat column between them. Chat history auto-follows new turns and stays pinned to the newest message; scrolling up pauses following until you press `End` or start a new turn.
 
 Chat scroll keys: `Up`/`Down` one line, `PageUp`/`PageDown` one page, `Home` oldest, `End` newest. When the history overflows, `▲ older messages` / `▼ newer messages` indicators show which direction has more content.
 
 ## Configuration (Current)
 
-Configuration is via environment variables (or a `.env`-style setup in your shell):
+Configuration is loaded from `.env` in the project root (see `.env.example`). Change `AILINK_MODEL` there to swap models; shell/VS Code environment variables take precedence over `.env`.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -125,9 +129,11 @@ The context budget manager reserves output and framing tokens, drops the oldest 
 Two adaptive mechanisms tighten the budget as the session runs:
 
 - **Calibrated token estimator**: starts conservatively at 3.5 chars/token, then compares consecutive prompts that share a prefix against Ollama's real `prompt_eval_count`. Because fixed chat-template framing cancels out in the difference, the marginal chars/token ratio can be learned without knowing the template's exact overhead. The calibrated ratio is shown in the context bar and used for all subsequent trimming.
-- **Adaptive `num_predict`**: starts at the `AILINK_NUM_PREDICT` ceiling (1024 by default) until the first real `eval_count` arrives, then reserves `clamp(ceil(EWMA(eval_count) * 1.5 + 64), min, max)` for the next reply. Short replies give more of `num_ctx` back to history; long replies expand the reserve. Thinking tokens are included in `eval_count`, so long reasoning automatically gets headroom too.
+- **Adaptive `num_predict`**: starts at the `AILINK_NUM_PREDICT` ceiling (1024 by default) until the first real `eval_count` arrives, then reserves `clamp(ceil(EWMA(eval_count) * 1.5 + 64), min, max)` for the next reply. Short replies give more of `num_ctx` back to history; long replies expand the reserve. Thinking and non-thinking turns track separate EWMA values, with a 512-token floor (capped at max) for thinking turns so short plain replies cannot starve the reasoning tokens included in `eval_count`.
 
 Thinking text is kept out of message history but shown in the side panel.
+
+If Ollama stops a reply with `done_reason=length` (truncated by `num_predict`), the guardrail reports the truncation explicitly and expands `num_predict` for the retry instead of repeating the same doomed request.
 
 ### Reading the context bar
 
@@ -139,7 +145,7 @@ history max (inputBudget) + reply max (num_predict) + framing margin = num_ctx (
 
 With the defaults: `2944 + 1024 + 128 = 4096`. The history cap is therefore smaller than `num_ctx` on purpose—the remaining space is reserved so the model always has room to reply without overflowing the window. "budget in / out" in the bar refers to those two reserved portions.
 
-The context panel sits in a sticky right-hand sidebar beside the chat; because the app is constrained to the terminal height and only the chat history scrolls, the sidebar stays visible no matter how long the conversation gets. The bar itself shows (with a matching color-coded legend printed below it in the TUI):
+The context panel sits in a full-viewport-height right sidebar beside the chat, along with the active model name and `num_ctx`; because the app is constrained to the terminal height and only the chat history scrolls, the sidebar stays visible no matter how long the conversation gets. The bar itself shows (with a matching color-coded legend printed below it in the TUI):
 
 - `█` green — last turn's prompt tokens (`prompt_eval_count`, actual)
 - `▓` cyan — last turn's reply tokens (`eval_count`, including thinking)
@@ -158,14 +164,19 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 | `npm run typecheck` | Type-check the project without emitting files. |
 | `npm test` | Run unit and TUI render tests. |
 
+## Debugging in VS Code
+
+`.vscode/launch.json` launches the app under the Node debugger with `--import tsx` and source maps, so breakpoints in `src/*.ts` / `src/*.tsx` (for example `ChatSession.submit` in `src/core/session.ts` or `validateStructuredOutput` in `src/guardrails/registry.ts`) are hit directly in the TypeScript source. Choose **Debug TUI (TypeScript source)** and press F5; the TUI runs in the integrated terminal because Ink needs a TTY. Ollama is started automatically by the session if it is not already running, or you can run the **Ollama Serve** task first. **Debug Current Test File** attaches the debugger to the currently open test file.
+
 ## Project Structure
 
 ```text
 .
 ├── src/
 │   ├── index.tsx                 # App entry point / startup bootstrap
-│   ├── App.tsx                   # Boot switch + full-viewport fixed-header layout
-│   ├── config.ts                 # Environment-driven model and context config
+│   ├── App.tsx                   # Boot switch + full-viewport chat/full-height sidebar layout
+│   ├── config.ts                 # .env / environment-driven model and context config
+│   ├── env.ts                    # .env parser and loader (real env vars win)
 │   ├── core/
 │   │   ├── events.ts             # Typed event bus
 │   │   ├── session.ts            # Headless chat session / Ollama streaming / guardrail retries
@@ -189,13 +200,14 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 │   │   ├── ContextBar.tsx        # Visual context budget ("vitality") bar
 │   │   ├── MeterBar.tsx          # Shared segmented block meter (context, tokens, attempts, retries)
 │   │   ├── MetricMeter.tsx       # Labeled single meter (bar + value/limit + unit)
-│   │   ├── Header.tsx            # Full-width centered title + shortcut bars
+│   │   ├── Header.tsx            # Chat-column centered title + shortcut bars
 │   │   ├── MessageRow.tsx        # Single completed turn with token/character meters
 │   │   ├── ModelOutput.tsx       # Assistant response panel (meters, markdown, thinking side)
 │   │   ├── Reader.tsx            # Markdown response reader/viewport
 │   │   ├── UserInput.tsx         # Presentational input box
 │   │   └── Pannels/
-│   │       ├── Main.tsx          # Chat column + right-hand context sidebar
+│   │       ├── Main.tsx          # Scrolling chat column + pinned input
+│   │       ├── Sidebar.tsx       # Full-height right sidebar (model + context meter)
 │   │       └── Side.tsx          # Thinking / tool-call side panel
 │   └── tools/
 │       └── getOSProcessTree.ts

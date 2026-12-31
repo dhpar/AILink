@@ -259,6 +259,25 @@ test('think mode supports session commands and per-turn directives', async () =>
   assert.equal(mocks.getCounts().chatRequests[3].messages.at(-1).content, 'Explain why');
 });
 
+test('setModel swaps the active model and re-runs readiness for the new model', async () => {
+  const mocks = createMocks();
+  const session = new ChatSession({ client: mocks.client, spawnServe: mocks.spawnServe });
+  await session.ensureReady();
+  assert.equal(session.getSnapshot().model, 'gemma4:e2b-it-qat');
+  assert.equal(session.getSnapshot().numCtx, 4096);
+
+  session.setModel('qwen3.5:latest');
+  assert.equal(session.getModel(), 'qwen3.5:latest');
+  assert.equal(session.getSnapshot().model, 'qwen3.5:latest');
+
+  await session.submit('hello');
+  const counts = mocks.getCounts();
+  assert.ok(counts.pulled.includes('qwen3.5:latest'), 'new model must be pulled/warmed on next turn');
+  assert.equal(counts.generateRequests.length, 2, 'readiness must re-run for the new model');
+  assert.equal(counts.chatRequests[0].model, 'qwen3.5:latest');
+  assert.equal(session.getSnapshot().error, null);
+});
+
 test('session calibrates estimator from real Ollama prompt counts across turns', async () => {
   const promptCounts = [100, 200];
   const mocks = createMocks({

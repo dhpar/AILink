@@ -2,21 +2,37 @@
   "version": "0.2.0",
   "configurations": [
     {
-        "name": "TUI",
-        "type": "node",
-        
-        "request": "launch",
-        "program": "${workspaceFolder}/src/index.tsx",
-        "console": "integratedTerminal",
-        "preLaunchTask": "TUI"
+      "name": "Debug TUI (TypeScript source)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${env:ProgramFiles}/nodejs/node.exe",
+      "runtimeArgs": ["--import", "tsx", "src/index.tsx"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "sourceMaps": true,
+      "skipFiles": ["<node_internals>/**", "${workspaceFolder}/node_modules/**"]
     },
     {
-        "name": "TUI and Ollama Terminals",
-        "type": "node",
-        "request": "launch",
-        "program": "${workspaceFolder}/src/index.tsx",
-        "console": "integratedTerminal",
-        "preLaunchTask": "Launch All Terminals"
+      "name": "Debug TUI (built dist)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/dist/index.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "Build",
+      "sourceMaps": true,
+      "skipFiles": ["<node_internals>/**", "${workspaceFolder}/node_modules/**"]
+    },
+    {
+      "name": "Debug Current Test File",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "${env:ProgramFiles}/nodejs/node.exe",
+      "runtimeArgs": ["--import", "tsx", "--test", "--test-concurrency=1", "${file}"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "sourceMaps": true,
+      "skipFiles": ["<node_internals>/**", "${workspaceFolder}/node_modules/**"]
     }
   ]
 }

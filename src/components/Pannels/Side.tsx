@@ -1,15 +1,11 @@
 import { Box, Text, useWindowSize } from "ink";
 import Reader from "../Reader.js";
-import MeterBar from "../MeterBar.js";
 import type { Message } from "ollama";
 
 interface ISide {
   message: Message;
   thinking?: string;
   isComplete?: boolean;
-  attempt?: number;
-  retriesUsed?: number;
-  maxRetries?: number;
   readerWidth?: number;
 }
 
@@ -17,9 +13,6 @@ export default function Side({
   message,
   thinking,
   isComplete = false,
-  attempt,
-  retriesUsed = 0,
-  maxRetries,
   readerWidth,
 }: ISide) {
   const { columns, rows } = useWindowSize();
@@ -27,11 +20,6 @@ export default function Side({
   const width = readerWidth ?? Math.max(1, Math.floor(columns * 0.75 * 0.25) - 6);
   const toolCalls = message.tool_calls ?? [];
   const thoughtText = thinking ?? message.thinking ?? '';
-  const maxAttempts = maxRetries !== undefined ? maxRetries + 1 : undefined;
-  const attemptUsed = maxAttempts !== undefined
-    ? Math.max(1, Math.min(maxAttempts, attempt ?? retriesUsed + 1))
-    : 0;
-  const barWidth = Math.max(4, Math.min(width, 18));
 
   return (
     <Box
@@ -39,7 +27,7 @@ export default function Side({
         flexDirection="column"
         flexShrink={0}
     >
-      {thoughtText && <Box
+      {thinking? <Box
         borderStyle="single"
         borderColor="yellow"
         paddingX={1}
@@ -58,7 +46,7 @@ export default function Side({
           maxHeight={readerMaxHeight}
           width={width}
         />
-      </Box>}
+      </Box> : ''}
       {toolCalls.length > 0 && <Box
         borderStyle="single"
         borderColor="yellow"

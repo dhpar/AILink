@@ -62,7 +62,11 @@ export interface OutputReserveOptions {
   bufferTokens?: number;
   /** EWMA weight for the newest observation. */
   alpha?: number;
+  /** Minimum num_predict kept for thinking turns (clamped to max). */
+  thinkMinReserve?: number;
 }
+
+const DEFAULT_THINK_MIN_RESERVE = 512;
 
 /**
  * Adaptive num_predict controller.
@@ -71,6 +75,10 @@ export interface OutputReserveOptions {
  * the next reply from an EWMA of actual completions (thinking included) with
  * a safety factor and fixed buffer. Shorter replies give more of `num_ctx`
  * back to message history without risking truncation.
+ *
+ * Thinking and non-thinking turns keep separate EWMAs: `eval_count` includes
+ * thinking tokens, so short non-thinking replies must not shrink the reserve
+ * for the next thinking turn below what reasoning + the JSON envelope need.
  */
 export class OutputReserveController {
   private readonly min: number;
@@ -78,7 +86,9 @@ export class OutputReserveController {
   private readonly safetyFactor: number;
   private readonly bufferTokens: number;
   private readonly alpha: number;
+  private readonly thinkMinReserve: number;
   private ewma: number | undefined;
+  private thinkEwma: number | undefined;
 
   constructor(options: OutputReserveOptions) {
     if (!Number.isFinite(options.min) || !Number.isFinite(options.max) || options.min < 1 || options.max < options.min) {
@@ -89,22 +99,33 @@ export class OutputReserveController {
     this.safetyFactor = options.safetyFactor ?? 1.5;
     this.bufferTokens = options.bufferTokens ?? 64;
     this.alpha = options.alpha ?? 0.4;
+    const thinkFloor = options.thinkMinReserve ?? DEFAULT_THINK_MIN_RESERVE;
+    this.thinkMinReserve = Math.max(this.min, Math.min(this.max, Math.floor(thinkFloor)));
   }
 
-  getReserve(): number {
-    if (this.ewma === undefined) return this.max;
-    const target = Math.ceil(this.ewma * this.safetyFactor + this.bufferTokens);
-    return Math.max(this.min, Math.min(this.max, target));
+  getReserve(think = false): number {
+    const ewma = think ? this.thinkEwma : this.ewma;
+    if (ewma === undefined) return this.max;
+    const target = Math.ceil(ewma * this.safetyFactor + this.bufferTokens);
+    const floor = think ? this.thinkMinReserve : this.min;
+    return Math.max(floor, Math.min(this.max, target));
   }
 
-  recordCompletion(tokens: number): void {
+  recordCompletion(tokens: number, think = false): void {
     const observed = Math.max(0, tokens);
-    this.ewma = this.ewma === undefined
-      ? observed
-      : this.alpha * observed + (1 - this.alpha) * this.ewma;
+    if (think) {
+      this.thinkEwma = this.thinkEwma === undefined
+        ? observed
+        : this.alpha * observed + (1 - this.alpha) * this.thinkEwma;
+    } else {
+      this.ewma = this.ewma === undefined
+        ? observed
+        : this.alpha * observed + (1 - this.alpha) * this.ewma;
+    }
   }
 
   reset(): void {
     this.ewma = undefined;
+    this.thinkEwma = undefined;
   }
 }

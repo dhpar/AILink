@@ -32,6 +32,18 @@ function streamChunks(
   })();
 }
 
+function streamWithReason(content: string, evalCount: number, doneReason: string) {
+  return (async function* () {
+    yield {
+      message: { role: 'assistant', content },
+      done: true,
+      done_reason: doneReason,
+      prompt_eval_count: 10,
+      eval_count: evalCount,
+    };
+  })();
+}
+
 function createSessionWith(
   chatImpl: (request: any, callIndex: number) => any,
   configOverrides: Partial<HarnessConfig> = {},
@@ -288,6 +300,82 @@ test('exhausted output retries roll back the turn and restore the prompt for edi
   assert.equal(snapshot.messages[1].content, 'First answer');
   assert.ok(events.some((event) =>
     event.type === 'error' && /Output guardrail rejected/.test(event.message)));
+});
+
+test('thinking turns keep enough num_predict after a short non-thinking reply', async () => {
+  const responses = [
+    { content: '{"content":"Hello!"}', eval_count: 15 },
+    { content: '{"content":"About 149.6 million km."}', eval_count: 600 },
+  ];
+  const { session, chatRequests, events } = createSessionWith(
+    (_request, callIndex) => streamWithReason(responses[callIndex].content, responses[callIndex].eval_count, 'stop'),
+  );
+
+  await session.submit('hi');
+  await session.submit('How far is the sun?');
+
+  assert.equal(chatRequests.length, 2);
+  assert.equal(chatRequests[0].think, false);
+  assert.equal(chatRequests[0].options.num_predict, 1024);
+  assert.equal(chatRequests[1].think, true);
+  assert.ok(chatRequests[1].options.num_predict >= 512);
+  assert.ok(!events.some((event) => event.type === 'turn:retry'));
+
+  const snapshot = session.getSnapshot();
+  assert.equal(snapshot.error, null);
+  assert.equal(snapshot.retriesUsed, 0);
+  assert.equal(snapshot.messages.at(-1)?.content, 'About 149.6 million km.');
+});
+
+test('output truncated at num_predict expands the reserve before retrying', async () => {
+  const responses = [
+    { content: '{"content":"Hello!"}', eval_count: 15, done_reason: 'stop' },
+    { content: '', eval_count: 128, done_reason: 'length' },
+    { content: '{"content":"About 149.6 million km."}', eval_count: 220, done_reason: 'stop' },
+  ];
+  const { session, chatRequests, events } = createSessionWith(
+    (_request, callIndex) => streamWithReason(
+      responses[callIndex].content,
+      responses[callIndex].eval_count,
+      responses[callIndex].done_reason,
+    ),
+  );
+
+  await session.submit('hi');
+  await session.submit('hi again');
+
+  assert.equal(chatRequests.length, 3);
+  assert.equal(chatRequests[1].options.num_predict, 128);
+  assert.ok(chatRequests[2].options.num_predict > chatRequests[1].options.num_predict);
+
+  const retry = events.find((event) => event.type === 'turn:retry');
+  assert.ok(retry && retry.type === 'turn:retry');
+  assert.ok(retry.issues.some((issue) => issue.code === 'output_truncated'));
+  assert.ok(retry.issues.some((issue) => issue.code === 'num_predict_increased'));
+
+  const snapshot = session.getSnapshot();
+  assert.equal(snapshot.error, null);
+  assert.equal(snapshot.messages.at(-1)?.content, 'About 149.6 million km.');
+});
+
+test('exhausted truncated output reports done_reason=length in the error', async () => {
+  const responses = [
+    { content: '{"content":"Hello!"}', eval_count: 15, done_reason: 'stop' },
+    { content: '', eval_count: 128, done_reason: 'length' },
+  ];
+  const { session } = createSessionWith(
+    (_request, callIndex) => streamWithReason(
+      responses[callIndex].content,
+      responses[callIndex].eval_count,
+      responses[callIndex].done_reason,
+    ),
+    { outputRetries: 0 },
+  );
+
+  await session.submit('hi');
+  await session.submit('hi again');
+
+  assert.match(session.getSnapshot().error ?? '', /done_reason=length/);
 });
 
 test('output guardrail makes a single attempt when outputRetries is 0', async () => {

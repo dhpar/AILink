@@ -72,7 +72,7 @@ async function waitForOllama(client: ChatSessionDeps['client'], timeoutMs = OLLA
 }
 
 export class ChatSession {
-  readonly config: HarnessConfig;
+  config: HarnessConfig;
   readonly bus: HarnessBus;
   private readonly client: ChatSessionDeps['client'];
   private readonly spawnServe: ChatSessionDeps['spawnServe'];
@@ -184,8 +184,29 @@ export class ChatSession {
     }
   }
 
+  /** Active Ollama model tag; use `setModel` to swap it. */
+  getModel(): string {
+    return this.config.model;
+  }
+
+  /**
+   * Swap the active model at runtime. The next turn re-runs `ensureReady()`
+   * (pull/warm-up) for the new model. This is the seam for a future in-app
+   * model picker / `:model` command.
+   */
+  setModel(model: string): void {
+    const trimmed = model.trim();
+    if (!trimmed) return;
+    if (trimmed === this.config.model) return;
+    this.config = { ...this.config, model: trimmed };
+    this.readyPromise = null;
+    this.emitState();
+  }
+
   getSnapshot(): ChatSnapshot {
     return {
+      model: this.config.model,
+      numCtx: this.config.numCtx,
       messages: [...this.messages],
       isLoading: this.isLoading,
       error: this.error,
@@ -229,10 +250,13 @@ export class ChatSession {
   }
 
   /** Token budget currently available to a user prompt for the next turn. */
-  getPromptBudgetTokens(): number {
+  getPromptBudgetTokens(input?: string): number {
+    const think = input === undefined
+      ? false
+      : decideThink(input, { mode: this.thinkMode, configThink: this.config.think }).think;
     const budget = createContextBudget(
       this.config.numCtx,
-      this.reserveController.getReserve(),
+      this.reserveController.getReserve(think),
       this.config.contextMarginTokens,
     );
     return budget.maxInputTokens;
@@ -296,7 +320,7 @@ export class ChatSession {
       {
         profile: this.profile.name,
         estimator: this.usage.estimator,
-        maxInputTokens: this.getPromptBudgetTokens(),
+        maxInputTokens: this.getPromptBudgetTokens(prompt),
         model: this.config.model,
       },
     );
@@ -335,9 +359,9 @@ export class ChatSession {
     this.bus.emit({ type: 'turn:start', messages: nextMessages });
 
     try {
-      const turnBudget = createContextBudget(
+      let turnBudget = createContextBudget(
         this.config.numCtx,
-        this.reserveController.getReserve(),
+        this.reserveController.getReserve(decision.think),
         this.config.contextMarginTokens,
       );
       let preparation = prepareMessages(nextMessages, turnBudget, this.usage.estimator);
@@ -412,17 +436,27 @@ export class ChatSession {
           finalToolCalls = toolCalls;
           if (finalResponse) {
             const tokenUsage = toTokenUsage(finalResponse);
-            this.reserveController.recordCompletion(tokenUsage.completionTokens);
+            this.reserveController.recordCompletion(tokenUsage.completionTokens, decision.think);
             this.usage.recordTurn(tokenUsage, preparation, { calibrate: attempt === 1 });
           }
           break;
+        }
+
+        const truncated = finalResponse?.done_reason === 'length';
+        const issues = [...validation.issues];
+        if (truncated) {
+          issues.push({
+            path: '',
+            code: 'output_truncated',
+            message: `Output was truncated at num_predict=${turnBudget.maxOutputTokens} (done_reason=length)`,
+          });
         }
 
         const isLastAttempt = attempt === maxAttempts;
         if (finalResponse) {
           const tokenUsage = toTokenUsage(finalResponse);
           if (isLastAttempt) {
-            this.reserveController.recordCompletion(tokenUsage.completionTokens);
+            this.reserveController.recordCompletion(tokenUsage.completionTokens, decision.think);
             this.usage.recordTurn(tokenUsage, preparation, { calibrate: false });
           }
         }
@@ -431,21 +465,40 @@ export class ChatSession {
           const attemptsLabel = attempt === 1 ? '1 attempt' : `${attempt} attempts`;
           throw new OutputGuardrailError(
             `Output guardrail rejected the model response after ${attemptsLabel}: ` +
-            formatGuardrailIssues(validation.issues),
+            formatGuardrailIssues(issues),
           );
+        }
+
+        // A truncated reply cannot pass validation with the same num_predict;
+        // give the retry a larger output budget so it can finish the JSON.
+        if (truncated && turnBudget.maxOutputTokens < this.config.numPredict) {
+          const expanded = Math.min(
+            this.config.numPredict,
+            Math.max(turnBudget.maxOutputTokens * 2, 256),
+          );
+          turnBudget = createContextBudget(
+            this.config.numCtx,
+            expanded,
+            this.config.contextMarginTokens,
+          );
+          issues.push({
+            path: '',
+            code: 'num_predict_increased',
+            message: `Increasing num_predict to ${expanded} for the retry`,
+          });
         }
 
         this.bus.emit({
           type: 'turn:retry',
           attempt: attempt + 1,
           maxAttempts,
-          issues: validation.issues,
+          issues,
         });
 
         const correctiveMessage: Message = {
           role: 'system',
           content:
-            `Your previous response failed output validation: ${formatGuardrailIssues(validation.issues)}. ` +
+            `Your previous response failed output validation: ${formatGuardrailIssues(issues)}. ` +
             'Reply again with only valid JSON matching the required schema: {"content":"<your answer>"}.',
         };
         preparation = prepareMessages(
