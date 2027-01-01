@@ -6,6 +6,8 @@ loadEnvFile();
 export interface HarnessConfig {
   /** Ollama model tag used by the main chat loop. */
   model: string;
+  /** Optional Ollama server URL (OLLAMA_HOST); defaults to ollama-js's 127.0.0.1:11434. */
+  host?: string;
   /** Hard context window passed to Ollama via `options.num_ctx`. */
   numCtx: number;
   /** Upper bound for tokens generated per turn (adaptive num_predict ceiling). */
@@ -57,6 +59,7 @@ export function loadConfig(): HarnessConfig {
 
   return {
     model: process.env.AILINK_MODEL?.trim() || DEFAULT_MODEL,
+    host: process.env.OLLAMA_HOST?.trim() || undefined,
     numCtx,
     numPredict,
     minNumPredict,

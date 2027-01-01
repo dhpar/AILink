@@ -1,3 +1,4 @@
+import './helpers/test-env.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { z } from 'zod';
@@ -62,7 +63,7 @@ function createSessionWith(
   };
   const spawnServe = (() => ({ unref: () => {} })) as any;
   const config: HarnessConfig = { ...loadConfig(), ...configOverrides };
-  const session = new ChatSession({ config, client, spawnServe });
+  const session = new ChatSession({ config, client: client as any, spawnServe });
   const events: HarnessEvent[] = [];
   session.bus.subscribe((event) => events.push(event));
   return { session, chatRequests, events };

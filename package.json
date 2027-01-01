@@ -8,7 +8,15 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test --test-concurrency=1 tests/context.test.ts tests/env.test.ts tests/policy.test.ts tests/guardrails.test.ts tests/session.test.ts tests/render-loop.test.mjs"
+    "typecheck:tests": "tsc --noEmit -p tsconfig.tests.json",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "node --import tsx --test --test-concurrency=1 tests/context.test.ts tests/env.test.ts tests/policy.test.ts tests/guardrails.test.ts tests/session.test.ts tests/security.test.ts tests/render-loop.test.mjs",
+    "test:integration": "node --import tsx --test --test-concurrency=1 tests/integration/session-http.test.ts",
+    "test:e2e": "node --import tsx --test --test-concurrency=1 tests/e2e/tui.test.mjs",
+    "test:coverage": "node --import tsx --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/index.tsx --test-coverage-lines=90 --test-coverage-branches=80 --test-coverage-functions=90 tests/context.test.ts tests/env.test.ts tests/policy.test.ts tests/guardrails.test.ts tests/session.test.ts tests/security.test.ts tests/integration/session-http.test.ts",
+    "test:security": "node scripts/security-check.mjs",
+    "test:ci": "npm run typecheck && npm run typecheck:tests && npm run build && npm run test:coverage && npm run test:security",
+    "preview": "node --import tsx scripts/preview.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

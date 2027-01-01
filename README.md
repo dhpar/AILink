@@ -49,7 +49,7 @@ The current implementation is a minimal terminal chat TUI built with Ink + React
 | Token manager (expenditure and per-tier limits) | Not implemented | Planned harness capability. |
 | Train-of-thought / reasoning trace visibility | Partial | Thinking text is shown live in the side panel and kept out of message history; persisted per-turn traces not yet. |
 | Session save/load / history persistence | Not implemented | Current session is not persisted. |
-| Configurable settings (env/CLI/config file) | Partial | `.env` file and environment variables implemented (`AILINK_MODEL`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_NUM_PREDICT_MIN`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`, `AILINK_OUTPUT_RETRIES`); in-app model picker, CLI/config file not yet. |
+| Configurable settings (env/CLI/config file) | Partial | `.env` file and environment variables implemented (`AILINK_MODEL`, `OLLAMA_HOST`, `AILINK_NUM_CTX`, `AILINK_NUM_PREDICT`, `AILINK_NUM_PREDICT_MIN`, `AILINK_KEEP_ALIVE`, `AILINK_THINK`, `AILINK_OUTPUT_RETRIES`); in-app model picker, CLI/config file not yet. |
 
 ## Requirements
 
@@ -106,6 +106,7 @@ Configuration is loaded from `.env` in the project root (see `.env.example`). Ch
 | Variable | Default | Description |
 |---|---|---|
 | `AILINK_MODEL` | `gemma4:e2b-it-qat` | Ollama model tag to use. |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Optional Ollama server URL; useful for a remote server or the CI fake Ollama. |
 | `AILINK_NUM_CTX` | `4096` | Hard context window cap (`options.num_ctx`), capped at `8192` to protect 6GB VRAM. |
 | `AILINK_NUM_PREDICT` | `min(1024, numCtx * 0.25)` | Ceiling for generated tokens per turn (`options.num_predict`). The actual reserve adapts downward from real `eval_count` values. |
 | `AILINK_NUM_PREDICT_MIN` | `128` | Lower bound for the adaptive output reserve. |
@@ -162,7 +163,24 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 | `npm run build` | Compile TypeScript to `dist/`. |
 | `npm run start` | Run the compiled app (`node dist/index.js`). |
 | `npm run typecheck` | Type-check the project without emitting files. |
-| `npm test` | Run unit and TUI render tests. |
+| `npm run typecheck:tests` | Type-check `src/` and `tests/` together. |
+| `npm test` | Run unit, security-focused, integration, and TUI render tests. |
+| `npm run test:unit` | Unit/render tests only. |
+| `npm run test:integration` | HTTP integration tests against the fake Ollama server. |
+| `npm run test:e2e` | Agent TUI e2e over a real PTY (Linux/macOS; needs `script` and `stty`). |
+| `npm run test:coverage` | Unit + integration tests with line/branch/function coverage thresholds. |
+| `npm run test:security` | `npm audit`, secret scan, and Semgrep custom rules. |
+| `npm run test:ci` | Typecheck, build, coverage, and security gate. |
+| `npm run preview` | Generate `artifacts/pr-preview/` (dist tarball, TUI transcript/HTML, manifest). |
+
+## CI (GitHub Actions)
+
+`.github/workflows/pr.yml` runs on every PR over **two self-hosted Linux VMs** in parallel:
+
+- **`ci-fast`** — typecheck (app + tests), build, unit + integration tests with coverage thresholds, and the security gate (`npm audit --audit-level=high`, tracked-file secret scan, and Semgrep via `.github/semgrep.yml`). Uploads `coverage-*` as a workflow artifact.
+- **`ci-e2e`** — builds `dist/` and drives the real TUI through a PTY (`tests/e2e/tui.test.mjs`) against a seeded fake Ollama server, then generates the preview-deploy artifact (`dist.tar.gz`, sanitized `tui-preview.txt` / `tui-preview.html`, `manifest.json`).
+
+Both jobs use `OLLAMA_HOST` to point `ChatSession` at `FakeOllamaServer`, so CI needs no GPU, Ollama daemon, model download, Docker, CodeQL, or extra npm dependencies. Seed data lives in `tests/helpers/fixtures.ts` and is shared by integration tests, e2e tests, and the preview generator. Runner labels (`ci-fast`, `ci-e2e`), Semgrep installation, and isolation notes are in [.github/runner-setup.md](.github/runner-setup.md).
 
 ## Debugging in VS Code
 
@@ -214,9 +232,21 @@ The percentage is `(last prompt + last reply) / num_ctx` for the most recent tur
 ├── docs/
 │   ├── guardrails.md         # Guardrail behavior + multi-model/agent extension plan
 │   └── inspiration/          # UI/reference inspiration assets
-├── tests/                    # Unit tests (context, policy, guardrails, session) + TUI render tests
+├── tests/
+│   ├── helpers/              # Seed fixtures, fake Ollama HTTP server, mocks, PTY driver
+│   ├── integration/          # ChatSession over real HTTP against FakeOllamaServer
+│   ├── e2e/                  # Agent TUI e2e through a real PTY
+│   └── *.test.*              # Unit, security/regression, and TUI render tests
+├── scripts/
+│   ├── security-check.mjs    # npm audit + secret scan + Semgrep gate
+│   └── preview.mjs           # PR preview-deploy artifact generator
+├── .github/
+│   ├── workflows/pr.yml      # Two-VM PR CI workflow
+│   ├── semgrep.yml           # Custom static-analysis rules
+│   └── runner-setup.md       # Self-hosted runner setup
 ├── package.json
-└── tsconfig.json
+├── tsconfig.json
+└── tsconfig.tests.json
 ```
 
 ## Roadmap (High-Level)

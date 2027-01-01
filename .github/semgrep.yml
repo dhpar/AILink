@@ -1,0 +1,66 @@
+rules:
+  - id: no-eval-or-function-constructor
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      eval/Function executes arbitrary code from strings. Use explicit parsing
+      (JSON.parse / Zod) instead.
+    patterns:
+      - pattern-either:
+          - pattern: 'eval(...)'
+          - pattern: 'new Function(...)'
+
+  - id: no-shell-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      child_process.exec/execSync invokes a shell. Prefer spawn with an argument
+      array and shell: false so user data cannot become shell commands.
+    patterns:
+      - pattern-either:
+          - pattern: 'exec(...)'
+          - pattern: 'execSync(...)'
+          - pattern: 'child_process.exec(...)'
+          - pattern: 'child_process.execSync(...)'
+
+  - id: no-spawn-with-literal-shell
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Never enable shell interpretation when spawning a process; pass an
+      argument array with shell: false.
+    patterns:
+      - pattern: 'spawn(..., { shell: true, ... })'
+
+  - id: no-hardcoded-secret
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Hardcoded credential in source. Move secrets to environment variables.
+    patterns:
+      - pattern-either:
+          - pattern: '$KEY = "$VALUE"'
+          - pattern: '$OBJ[$KEY] = "$VALUE"'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: '(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|private[_-]?key)'
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: '^.{16,}$'
+
+  - id: no-tls-verification-disabled
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: TLS verification is disabled, exposing traffic to man-in-the-middle attacks.
+    patterns:
+      - pattern-either:
+          - pattern: 'rejectUnauthorized: false'
+          - pattern: 'NODE_TLS_REJECT_UNAUTHORIZED = "0"'
+
+  - id: no-prototype-pollution
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Writing to __proto__ can pollute object prototypes.
+    patterns:
+      - pattern-either:
+          - pattern: '$OBJ["__proto__"] = ...'
+          - pattern: '$OBJ.__proto__ = ...'

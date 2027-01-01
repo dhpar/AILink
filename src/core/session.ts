@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import ollama, { type ChatResponse, type Message, type ToolCall } from 'ollama';
+import ollama, { Ollama, type ChatResponse, type Message, type ToolCall } from 'ollama';
 import { loadConfig, type HarnessConfig } from '../config.js';
 import {
   CHAT_PROFILE,
@@ -101,7 +101,7 @@ export class ChatSession {
   constructor(deps: Partial<ChatSessionDeps> = {}) {
     this.config = deps.config ?? loadConfig();
     this.bus = deps.bus ?? new EventBus<HarnessEvent>();
-    this.client = deps.client ?? ollama;
+    this.client = deps.client ?? (this.config.host ? new Ollama({ host: this.config.host }) : ollama);
     this.spawnServe = deps.spawnServe ?? spawn;
     this.guardrails = deps.guardrails ?? defaultGuardrails;
     this.profileName = deps.profile ?? CHAT_PROFILE;

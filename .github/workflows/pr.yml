@@ -1,0 +1,80 @@
+name: PR CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same PR so the two small VMs stay available.
+concurrency:
+  group: pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: true
+  FORCE_COLOR: '0'
+
+jobs:
+  fast-checks:
+    name: Typecheck, build, coverage, security
+    runs-on: [self-hosted, linux, x64, ci-fast]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (cached locally on runner)
+        run: npm ci --prefer-offline --no-audit
+
+      - name: Typecheck app
+        run: npm run typecheck
+
+      - name: Typecheck tests
+        run: npm run typecheck:tests
+
+      - name: Build dist/
+        run: npm run build
+
+      - name: Unit + integration tests with coverage
+        run: |
+          mkdir -p artifacts
+          npm run test:coverage 2>&1 | tee artifacts/coverage.txt
+
+      - name: Security gate (audit, secrets, Semgrep)
+        run: npm run test:security
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.event.pull_request.number || github.run_id }}
+          path: artifacts/coverage.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  e2e-preview:
+    name: Agent TUI e2e + preview-deploy artifact
+    runs-on: [self-hosted, linux, x64, ci-e2e]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies (cached locally on runner)
+        run: npm ci --prefer-offline --no-audit
+
+      - name: Build dist/
+        run: npm run build
+
+      - name: Agent e2e over a real PTY
+        run: npm run test:e2e
+
+      - name: Generate preview-deploy artifact
+        run: npm run preview
+
+      - name: Upload PR preview (dist tarball, TUI transcript/HTML, manifest)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-preview-${{ github.event.pull_request.number || github.run_id }}
+          path: artifacts/pr-preview/
+          if-no-files-found: error
+          retention-days: 7
